@@ -7,6 +7,26 @@ export type SolicitudActionState = { ok: boolean; message: string } | null;
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+const ERROR_CORREO_NO_CONFIRMADO = "El correo electrónico del socio todavía no está confirmado";
+const ERROR_APROBAR_PROPIA = "No podés aprobar tu propia solicitud";
+const ERROR_RECHAZAR_PROPIA = "No podés rechazar tu propia solicitud";
+
+function getRpcErrorMessage(errorMessage: string | undefined): string | null {
+  if (errorMessage?.includes(ERROR_CORREO_NO_CONFIRMADO)) {
+    return "No se puede aprobar la solicitud: el correo electrónico del socio todavía no está confirmado.";
+  }
+
+  if (errorMessage?.includes(ERROR_APROBAR_PROPIA)) {
+    return "No podés aprobar tu propia solicitud.";
+  }
+
+  if (errorMessage?.includes(ERROR_RECHAZAR_PROPIA)) {
+    return "No podés rechazar tu propia solicitud.";
+  }
+
+  return null;
+}
+
 async function requireAdmin() {
   const supabase = await createClient();
   const { data: userData, error: userError } = await supabase.auth.getUser();
@@ -38,7 +58,9 @@ export async function aprobarSolicitudAction(
   if (error) {
     return {
       ok: false,
-      message: "No se pudo aprobar la solicitud. Puede que ya haya sido revisada.",
+      message:
+        getRpcErrorMessage(error.message) ??
+        "No se pudo aprobar la solicitud. Puede que ya haya sido revisada.",
     };
   }
 
@@ -75,7 +97,9 @@ export async function rechazarSolicitudAction(
   if (error) {
     return {
       ok: false,
-      message: "No se pudo rechazar la solicitud. Puede que ya haya sido revisada.",
+      message:
+        getRpcErrorMessage(error.message) ??
+        "No se pudo rechazar la solicitud. Puede que ya haya sido revisada.",
     };
   }
 

@@ -86,4 +86,52 @@ describe("acciones de solicitudes de socios", () => {
     expect(result?.ok).toBe(false);
     expect(createClientMock).not.toHaveBeenCalled();
   });
+
+  it("muestra un error claro si el correo del socio no está confirmado", async () => {
+    mockAdmin({
+      rpcError: {
+        message: "El correo electrónico del socio todavía no está confirmado",
+      },
+    });
+    const formData = new FormData();
+    formData.set("socioId", SOCIO_ID);
+
+    const result = await aprobarSolicitudAction(null, formData);
+
+    expect(result).toEqual({
+      ok: false,
+      message:
+        "No se puede aprobar la solicitud: el correo electrónico del socio todavía no está confirmado.",
+    });
+  });
+
+  it("muestra un error claro si un administrador intenta aprobar su propia solicitud", async () => {
+    mockAdmin({
+      rpcError: { message: "No podés aprobar tu propia solicitud" },
+    });
+    const formData = new FormData();
+    formData.set("socioId", SOCIO_ID);
+
+    const result = await aprobarSolicitudAction(null, formData);
+
+    expect(result).toEqual({
+      ok: false,
+      message: "No podés aprobar tu propia solicitud.",
+    });
+  });
+
+  it("muestra un error claro si un administrador intenta rechazar su propia solicitud", async () => {
+    mockAdmin({
+      rpcError: { message: "No podés rechazar tu propia solicitud" },
+    });
+    const formData = new FormData();
+    formData.set("socioId", SOCIO_ID);
+
+    const result = await rechazarSolicitudAction(null, formData);
+
+    expect(result).toEqual({
+      ok: false,
+      message: "No podés rechazar tu propia solicitud.",
+    });
+  });
 });

@@ -130,9 +130,42 @@ language plpgsql
 security definer
 set search_path = ''
 as $$
+declare
+  v_user_id uuid;
+  v_estado public.estado_solicitud;
 begin
-  if not coalesce((auth.jwt() -> 'app_metadata' ->> 'role') = 'admin', false) then
+  if auth.uid() is null
+    or not coalesce((auth.jwt() -> 'app_metadata' ->> 'role') = 'admin', false)
+  then
     raise exception 'No autorizado' using errcode = '42501';
+  end if;
+
+  select s.user_id, s.estado
+  into v_user_id, v_estado
+  from public.socios s
+  where s.id = p_socio_id
+  for update;
+
+  if not found then
+    raise exception 'Solicitud no encontrada o ya revisada' using errcode = 'P0002';
+  end if;
+
+  if v_user_id = auth.uid() then
+    raise exception 'No podés aprobar tu propia solicitud' using errcode = '42501';
+  end if;
+
+  if v_estado <> 'pendiente' then
+    raise exception 'Solicitud no encontrada o ya revisada' using errcode = 'P0002';
+  end if;
+
+  if not exists (
+    select 1
+    from auth.users u
+    where u.id = v_user_id
+      and u.email_confirmed_at is not null
+  ) then
+    raise exception 'El correo electrónico del socio todavía no está confirmado'
+      using errcode = 'P0001';
   end if;
 
   update public.socios
@@ -143,7 +176,8 @@ begin
     revisado_en = now(),
     updated_at = now()
   where id = p_socio_id
-    and estado = 'pendiente';
+    and estado = 'pendiente'
+    and user_id <> auth.uid();
 
   if not found then
     raise exception 'Solicitud no encontrada o ya revisada' using errcode = 'P0002';
@@ -157,9 +191,32 @@ language plpgsql
 security definer
 set search_path = ''
 as $$
+declare
+  v_user_id uuid;
+  v_estado public.estado_solicitud;
 begin
-  if not coalesce((auth.jwt() -> 'app_metadata' ->> 'role') = 'admin', false) then
+  if auth.uid() is null
+    or not coalesce((auth.jwt() -> 'app_metadata' ->> 'role') = 'admin', false)
+  then
     raise exception 'No autorizado' using errcode = '42501';
+  end if;
+
+  select s.user_id, s.estado
+  into v_user_id, v_estado
+  from public.socios s
+  where s.id = p_socio_id
+  for update;
+
+  if not found then
+    raise exception 'Solicitud no encontrada o ya revisada' using errcode = 'P0002';
+  end if;
+
+  if v_user_id = auth.uid() then
+    raise exception 'No podés rechazar tu propia solicitud' using errcode = '42501';
+  end if;
+
+  if v_estado <> 'pendiente' then
+    raise exception 'Solicitud no encontrada o ya revisada' using errcode = 'P0002';
   end if;
 
   update public.socios
@@ -170,7 +227,8 @@ begin
     revisado_en = now(),
     updated_at = now()
   where id = p_socio_id
-    and estado = 'pendiente';
+    and estado = 'pendiente'
+    and user_id <> auth.uid();
 
   if not found then
     raise exception 'Solicitud no encontrada o ya revisada' using errcode = 'P0002';
@@ -178,8 +236,8 @@ begin
 end;
 $$;
 
-revoke all on function public.aprobar_solicitud(uuid) from public;
-revoke all on function public.rechazar_solicitud(uuid, text) from public;
+revoke all on function public.aprobar_solicitud(uuid) from public, anon, authenticated;
+revoke all on function public.rechazar_solicitud(uuid, text) from public, anon, authenticated;
 grant execute on function public.aprobar_solicitud(uuid) to authenticated;
 grant execute on function public.rechazar_solicitud(uuid, text) to authenticated;
 
