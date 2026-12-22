@@ -1,0 +1,16 @@
+.next/
+out/
+build/
+node_modules/
+coverage/
+package-lock.json
+.env.example
+playwright-report/
+test-results/
+blob-report/
+
+# Material existente que no se modifica en este scaffold
+AGENTS.md
+.opencode/
+.atl/
+.headroom/

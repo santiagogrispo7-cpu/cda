@@ -5,6 +5,7 @@ node_modules/
 # Next.js
 .next/
 out/
+next-env.d.ts
 
 # Compilaciones
 build/
@@ -23,6 +24,12 @@ coverage/
 # Archivos temporales
 *.log
 *.tmp
+*.tsbuildinfo
+
+# Pruebas end-to-end (Playwright)
+playwright-report/
+test-results/
+blob-report/
 
 # Datos locales de herramientas
 .atl/
