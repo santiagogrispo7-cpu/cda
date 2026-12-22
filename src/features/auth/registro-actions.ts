@@ -89,7 +89,7 @@ export async function registrarSocio(input: unknown): Promise<RegistroResultado>
       };
     }
 
-    // Si otra solicitud simultánea tomó el mismo DNI, la restricción UNIQUE
+    // Si otra solicitud simultánea tomó el mismo DNI, el índice único parcial
     // rechaza el alta en la base y acá devolvemos el error en el campo.
     const { data: sigueDisponible } = await supabase.rpc("dni_disponible", { p_dni: dni });
 

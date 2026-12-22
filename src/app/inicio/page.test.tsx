@@ -24,6 +24,8 @@ const socioAprobado = {
   rol: "socio" as const,
   estado: "aprobada" as const,
   motivo_rechazo: null,
+  confirmado_en: "2026-12-01T10:00:00.000Z",
+  expira_en: null,
 };
 
 describe("InicioPage", () => {

@@ -1,10 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
+import { estadoSolicitudSchema } from "@/types/socios";
 import { createClient } from "@/lib/supabase/server";
 
 const otpTypes = ["signup", "email"] as const;
 const estadoSchema = z.object({
-  estado: z.enum(["pendiente", "aprobada", "rechazada"]),
+  estado: estadoSolicitudSchema,
 });
 
 function redirectToLogin(request: NextRequest, error: string) {

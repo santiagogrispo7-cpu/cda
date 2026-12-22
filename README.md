@@ -38,13 +38,16 @@ No agregues claves secretas ni `service_role` a variables `NEXT_PUBLIC_*`. `.env
 - `src/lib/supabase/server.ts` — cliente de servidor para Server Components, Server Actions y Route Handlers (cookies).
 - `src/lib/supabase/proxy.ts` + `src/proxy.ts` — actualización de sesión por cookies en cada request (`getClaims`).
 - `supabase/migrations/20261222150000_registro_socios.sql` — tablas, restricciones, trigger de alta, RPC de aprobación/rechazo y políticas RLS.
+- `supabase/migrations/20261223090000_estado_expirada_enum.sql` — migración A: agrega el valor `expirada` al enum de solicitudes.
+- `supabase/migrations/20261223090100_reserva_temporal_dni.sql` — migración B: reserva temporal de DNI, índice único parcial, vencimientos, historial `socios_eventos`, recuperación y reapertura.
+- `supabase/migrations/20261223090200_pg_cron_expiracion.sql` — migración C: programa la expiración periódica solo si `pg_cron` ya está habilitado.
 
 La aplicación queda disponible en http://localhost:3000. La raíz redirige a `/login`:
 
 - `/login` — inicio de sesión para socios (la autenticación real todavía no está conectada al formulario) y enlace al registro.
 - `/crear-cuenta` — registro público de socios en dos pasos: identificación personal (DNI, nombre, apellido, fecha de nacimiento, teléfono) y creación de cuenta (correo, contraseña, confirmación y términos). La solicitud queda con estado `pendiente` y rol `socio`.
 - `/auth/callback` — confirma el correo con Supabase Auth y redirige según el estado de la solicitud.
-- `/solicitud-pendiente` — estado de la solicitud para usuarios autenticados que todavía no fueron aprobados (o fueron rechazados).
+- `/solicitud-pendiente` — estado de la solicitud para usuarios autenticados que todavía no fueron aprobados (o fueron rechazados). La interfaz todavía no muestra un mensaje específico para el estado `expirada`; se incorporará en la etapa de UI.
 - `/inicio` — portal de socios; requiere sesión real y solicitud `aprobada`.
 - `/admin/solicitudes` — listado de solicitudes pendientes para administradores (`app_metadata.role = 'admin'`), con acciones de aprobar y rechazar.
 - `/admin/login` — acceso separado para el personal: Administrador, Contadora y Secretaría, solo con correo y contraseña y recuperación (formulario aún visual).
@@ -53,10 +56,26 @@ La aplicación queda disponible en http://localhost:3000. La raíz redirige a `/
 
 ### Registro de socios: configuración manual en Supabase
 
-1. **Aplicar la migración** `supabase/migrations/20261222150000_registro_socios.sql` en el SQL Editor del proyecto (o con Supabase CLI). Crea `public.socios`, restricciones `UNIQUE` de `dni` y `user_id`, checks de formato, trigger `socios_handle_new_user` sobre `auth.users`, funciones RPC y políticas RLS.
-2. **Authentication → Providers → Email**: habilitar Email y activar **Confirm email**.
-3. **Authentication → URL Configuration**: configurar Site URL (`http://localhost:3000` en desarrollo) y agregar en Redirect URLs `http://localhost:3000/auth/callback`. En producción, reemplazar por el dominio real. Opcionalmente, definir `NEXT_PUBLIC_SITE_URL` con la URL pública.
-4. **Designar administradores**: el rol se guarda en `app_metadata` (no modificable por el usuario). Desde el SQL Editor:
+Orden de migraciones (aplicar en este orden; no fusionar la A con la B):
+
+1. `supabase/migrations/20261222150000_registro_socios.sql` — base inicial: `public.socios`, `UNIQUE` de `dni`/`user_id`, checks de formato, trigger `socios_handle_new_user` sobre `auth.users`, RPC y RLS.
+2. `supabase/migrations/20261223090000_estado_expirada_enum.sql` — migración A: agrega `expirada` al enum `public.estado_solicitud`. Debe confirmarse en su propia transacción antes de aplicar la B.
+3. `supabase/migrations/20261223090100_reserva_temporal_dni.sql` — migración B: agrega `expira_en`/`confirmado_en`, constraint de vigencia por estado, índice único parcial `socios_dni_activo_uidx`, índice de vencimiento, tabla `socios_eventos`, backfill de solicitudes existentes, `user_id` nullable con `ON DELETE SET NULL`, funciones, triggers, permisos y RLS. Hace `LOCK TABLE public.socios IN ACCESS EXCLUSIVE MODE`; aplicarla en una ventana de mantenimiento con las altas pausadas y backup previo. En Supabase CLI cada archivo se ejecuta como migración separada; no ejecutar sentencias sueltas en el SQL Editor sin envolverlas en una transacción.
+4. `supabase/migrations/20261223090200_pg_cron_expiracion.sql` — migración C: si `pg_cron` ya está habilitado, desprograma cualquier job homónimo `expirar-reservas-socios` y lo vuelve a programar cada 5 minutos (sin duplicados). Si no está habilitado o el rol no tiene permisos sobre `cron`, emite un aviso claro sin ocultar errores inesperados. En ese caso, habilitar `pg_cron` desde **Dashboard → Database → Extensions** (configuración externa) y ejecutar manualmente como `postgres` u otro rol que tenga permisos sobre `cron` y sea dueño o tenga `EXECUTE` sobre `private.expirar_reservas_vencidas()` (el job se ejecuta con el rol que lo programa):
+   ```sql
+   select cron.schedule(
+     'expirar-reservas-socios',
+     '*/5 * * * *',
+     'select private.expirar_reservas_vencidas();'
+   );
+   ```
+   Verificar con `select jobid, jobname, schedule, command, active, username from cron.job;`. Sin `pg_cron`, la expiración perezosa del trigger de alta sigue liberando reservas vencidas.
+
+Luego de aplicar las migraciones:
+
+1. **Authentication → Providers → Email**: habilitar Email y activar **Confirm email**.
+2. **Authentication → URL Configuration**: configurar Site URL (`http://localhost:3000` en desarrollo) y agregar en Redirect URLs `http://localhost:3000/auth/callback`. En producción, reemplazar por el dominio real. Opcionalmente, definir `NEXT_PUBLIC_SITE_URL` con la URL pública.
+3. **Designar administradores**: el rol se guarda en `app_metadata` (no modificable por el usuario). Desde el SQL Editor:
    ```sql
    update auth.users
    set raw_app_meta_data =
@@ -64,14 +83,27 @@ La aplicación queda disponible en http://localhost:3000. La raíz redirige a `/
    where email = 'correo-del-admin@club.org';
    ```
    Sin `role = 'admin'`, un usuario no puede listar solicitudes ajenas ni ejecutar `aprobar_solicitud` / `rechazar_solicitud`.
-5. **Formulario de login**: `/login` y `/admin/login` todavía no llaman a `signInWithPassword`; el administrador puede aprobar solicitudes desde `/admin/solicitudes` una vez conectado el login (o mediante las RPC `aprobar_solicitud` / `rechazar_solicitud` con una sesión con rol `admin`).
+4. **Formulario de login**: `/login` y `/admin/login` todavía no llaman a `signInWithPassword`; el administrador puede aprobar solicitudes desde `/admin/solicitudes` una vez conectado el login (o mediante las RPC `aprobar_solicitud` / `rechazar_solicitud` con una sesión con rol `admin`).
+
+Estados y reglas de vigencia:
+
+- `pendiente`: reserva el DNI. Sin correo confirmado vence a las 48 horas; confirmado, vence a los 14 días desde la confirmación.
+- `aprobada`: socio aprobado; el DNI queda reservado de forma permanente.
+- `rechazada`: el DNI se libera de inmediato; la fila se conserva como historial.
+- `expirada`: la reserva venció y el DNI se libera; la fila se conserva como historial. La confirmación tardía del correo no reactiva la solicitud; el usuario puede recuperarla con `recuperar_solicitud_expirada()` si el DNI sigue libre y el correo está confirmado.
+- La reapertura de solicitudes `rechazada` o `expirada` solo la realiza un administrador mediante `reabrir_solicitud_admin(p_socio_id, p_motivo)`, con motivo obligatorio, sin poder reabrir su propia solicitud y sin poder reabrir solicitudes cuya cuenta de usuario haya sido eliminada (`user_id` nulo).
+- Cada transición registra un evento atómico en `public.socios_eventos` (`creada`, `correo_confirmado`, `expirada`, `aprobada`, `rechazada`, `reabierta_usuario`, `reabierta_admin`).
 
 Notas de seguridad del flujo SQL:
 
-- El alta en `public.socios` solo la crea el trigger sobre `auth.users` cuando el registro incluye los metadatos personales (como hace `/crear-cuenta`); los usuarios creados por el personal sin esos metadatos no generan solicitud. El usuario nunca elige `rol` ni `estado`.
-- No hay permisos ni políticas de `UPDATE`/`DELETE` para usuarios: no pueden cambiar DNI, rol ni estado.
-- La disponibilidad de DNI se consulta con `dni_disponible(text)` (solo devuelve boolean); las solicitudes simultáneas quedan frenadas por la restricción `UNIQUE` y el trigger falla cerrado.
-- La aprobación/rechazo corre con `security definer`, verifica `app_metadata.role = 'admin'` y solo actúa sobre solicitudes `pendiente`.
+- El alta en `public.socios` solo la crea el trigger sobre `auth.users` cuando el registro incluye los metadatos personales completos (como hace `/crear-cuenta`); los usuarios creados por el personal sin esos metadatos no generan solicitud y la metadata parcial falla cerrada. El usuario nunca elige `rol`, `estado` ni `expira_en`.
+- No hay permisos ni políticas de `UPDATE`/`DELETE` para usuarios: no pueden cambiar DNI, rol, `user_id` ni estado.
+- La disponibilidad de DNI se consulta con `dni_disponible(text)` (solo devuelve boolean) y considera ocupados los DNI de socios `aprobada` o reservas `pendiente` vigentes. Las solicitudes simultáneas quedan frenadas por el índice único parcial `socios_dni_activo_uidx` y el trigger falla cerrado.
+- `private.expirar_reservas_vencidas()` vive en el schema `private`, que no se expone por PostgREST, y tiene `EXECUTE` revocado para `public`, `anon`, `authenticated` y `service_role`; la invocan los triggers `security definer` propiedad de `postgres` y el job de `pg_cron`.
+- Todas las funciones `security definer` usan `set search_path = ''` y referencias calificadas por schema.
+- Las decisiones de vencimiento usan `clock_timestamp()` después de adquirir `FOR UPDATE`; `aprobar_solicitud` rechaza una solicitud vencida aunque la transacción haya comenzado antes.
+- `public.socios_eventos` tiene RLS de solo lectura (propia o administrador para `authenticated`), sin permisos de escritura para roles de la API.
+- El historial de `socios_eventos` se conserva aunque se elimine una cuenta de Auth: `socios.user_id` usa `ON DELETE SET NULL` y los eventos no dependen de una FK a `auth.users`.
 
 El escudo original está en `imagenes/logo.jpeg` (se conserva sin cambios). La versión con fondo transparente usada por la interfaz vive en `public/brand/logo-cda.png`.
 

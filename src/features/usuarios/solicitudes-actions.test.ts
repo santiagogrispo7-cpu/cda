@@ -134,4 +134,19 @@ describe("acciones de solicitudes de socios", () => {
       message: "No podés rechazar tu propia solicitud.",
     });
   });
+
+  it("muestra un error claro si la reserva de DNI de la solicitud está vencida", async () => {
+    mockAdmin({
+      rpcError: { message: "La solicitud está vencida" },
+    });
+    const formData = new FormData();
+    formData.set("socioId", SOCIO_ID);
+
+    const result = await aprobarSolicitudAction(null, formData);
+
+    expect(result).toEqual({
+      ok: false,
+      message: "No se puede aprobar la solicitud: la reserva de DNI está vencida.",
+    });
+  });
 });

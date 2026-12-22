@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { estadoSolicitudSchema } from "@/types/socios";
 import { createClient } from "@/lib/supabase/server";
 
 export const socioActualSchema = z.object({
@@ -8,8 +9,10 @@ export const socioActualSchema = z.object({
   apellido: z.string(),
   email: z.string(),
   rol: z.enum(["socio", "admin", "contadora", "secretaria"]),
-  estado: z.enum(["pendiente", "aprobada", "rechazada"]),
+  estado: estadoSolicitudSchema,
   motivo_rechazo: z.string().nullable(),
+  confirmado_en: z.string().nullable(),
+  expira_en: z.string().nullable(),
 });
 
 export type SocioActual = z.infer<typeof socioActualSchema>;
@@ -28,7 +31,9 @@ export async function getSocioActual(): Promise<SocioActual | null> {
 
   const { data: row, error: rowError } = await supabase
     .from("socios")
-    .select("id, user_id, nombre, apellido, email, rol, estado, motivo_rechazo")
+    .select(
+      "id, user_id, nombre, apellido, email, rol, estado, motivo_rechazo, confirmado_en, expira_en",
+    )
     .eq("user_id", userData.user.id)
     .maybeSingle();
 

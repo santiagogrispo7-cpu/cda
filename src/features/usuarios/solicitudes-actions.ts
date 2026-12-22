@@ -10,10 +10,15 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3
 const ERROR_CORREO_NO_CONFIRMADO = "El correo electrónico del socio todavía no está confirmado";
 const ERROR_APROBAR_PROPIA = "No podés aprobar tu propia solicitud";
 const ERROR_RECHAZAR_PROPIA = "No podés rechazar tu propia solicitud";
+const ERROR_SOLICITUD_VENCIDA = "La solicitud está vencida";
 
 function getRpcErrorMessage(errorMessage: string | undefined): string | null {
   if (errorMessage?.includes(ERROR_CORREO_NO_CONFIRMADO)) {
     return "No se puede aprobar la solicitud: el correo electrónico del socio todavía no está confirmado.";
+  }
+
+  if (errorMessage?.includes(ERROR_SOLICITUD_VENCIDA)) {
+    return "No se puede aprobar la solicitud: la reserva de DNI está vencida.";
   }
 
   if (errorMessage?.includes(ERROR_APROBAR_PROPIA)) {
