@@ -503,12 +503,12 @@ begin
       )
       values (
         v_socio.id,
-        'correo_confirmado',
+        'expirada',
         'pendiente',
-        'pendiente',
-        new.id,
-        'usuario',
+        'expirada',
         null,
+        'sistema',
+        'Confirmación posterior al vencimiento',
         v_ahora
       );
 
@@ -524,12 +524,12 @@ begin
       )
       values (
         v_socio.id,
+        'correo_confirmado',
         'expirada',
-        'pendiente',
         'expirada',
+        new.id,
+        'usuario',
         null,
-        'sistema',
-        'Confirmación posterior al vencimiento',
         v_ahora
       );
     end if;

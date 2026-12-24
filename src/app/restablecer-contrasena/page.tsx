@@ -1,21 +1,28 @@
 import type { Metadata } from "next";
 import { AuthShell } from "@/components/layout/auth-shell";
+import { Alert } from "@/components/ui/alert";
 import { TextLink } from "@/components/ui/text-link";
 import { AuthCard } from "@/features/auth/auth-card";
 import { ResetPasswordForm } from "@/features/auth/reset-password-form";
+import { getSesionVerificada } from "@/lib/auth/session-security";
+import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
   title: "Establecer nueva contraseña",
 };
 
 type ResetPasswordPageProps = {
-  searchParams: Promise<{ acceso?: string }>;
+  searchParams: Promise<{ acceso?: string; error?: string }>;
 };
 
 export default async function ResetPasswordPage({ searchParams }: ResetPasswordPageProps) {
-  const { acceso } = await searchParams;
+  const { acceso, error } = await searchParams;
+  const supabase = await createClient();
+  const sesion = await getSesionVerificada(supabase);
+  const esSesionDeRecuperacion = sesion.estado === "recuperacion";
   const isAdmin = acceso === "admin";
   const loginHref = isAdmin ? "/admin/login" : "/login";
+  const recoveryHref = isAdmin ? "/recuperar-contrasena?acceso=admin" : "/recuperar-contrasena";
 
   return (
     <AuthShell
@@ -24,10 +31,30 @@ export default async function ResetPasswordPage({ searchParams }: ResetPasswordP
     >
       <AuthCard
         title="Establecer nueva contraseña"
-        description="Ingresá y confirmá tu nueva contraseña para completar la recuperación."
+        description={
+          esSesionDeRecuperacion
+            ? "Ingresá y confirmá tu nueva contraseña para completar la recuperación."
+            : "El enlace de recuperación debe estar activo para establecer una contraseña nueva."
+        }
         footer={<TextLink href={loginHref}>Volver a iniciar sesión</TextLink>}
       >
-        <ResetPasswordForm />
+        <div className="space-y-5">
+          {esSesionDeRecuperacion ? (
+            <>
+              {error === "recuperacion" ? (
+                <Alert variant="error" title="Enlace inválido">
+                  El enlace para restablecer la contraseña venció o no es válido. Pedí uno nuevo.
+                </Alert>
+              ) : null}
+              <ResetPasswordForm forgotPasswordHref={recoveryHref} />
+            </>
+          ) : (
+            <Alert variant="error" title="Enlace inválido">
+              El enlace para restablecer la contraseña venció o no es válido. Pedí uno nuevo.{" "}
+              <TextLink href={recoveryHref}>Solicitar un nuevo enlace</TextLink>.
+            </Alert>
+          )}
+        </div>
       </AuthCard>
     </AuthShell>
   );

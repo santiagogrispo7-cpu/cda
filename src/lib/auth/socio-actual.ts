@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { estadoSolicitudSchema } from "@/types/socios";
+import { getSesionVerificada } from "@/lib/auth/session-security";
 import { createClient } from "@/lib/supabase/server";
 
 export const socioActualSchema = z.object({
@@ -18,14 +19,23 @@ export const socioActualSchema = z.object({
 export type SocioActual = z.infer<typeof socioActualSchema>;
 
 /**
- * Devuelve la solicitud de socio del usuario autenticado (o null si no hay sesión
- * ni solicitud). La consulta queda filtrada por RLS: cada usuario solo ve su fila.
+ * Devuelve la solicitud de socio del usuario autenticado (o null si no hay
+ * sesión normal ni solicitud). Antes de consultar materializa las reservas
+ * vencidas para que el estado mostrado no quede desactualizado sin pg_cron.
  */
 export async function getSocioActual(): Promise<SocioActual | null> {
   const supabase = await createClient();
-  const { data: userData, error: userError } = await supabase.auth.getUser();
+  const sesion = await getSesionVerificada(supabase);
 
-  if (userError || !userData.user) {
+  if (sesion.estado !== "normal") {
+    return null;
+  }
+
+  const { error: materializacionError } = await supabase.rpc(
+    "materializar_reservas_vencidas",
+  );
+
+  if (materializacionError) {
     return null;
   }
 
@@ -34,7 +44,7 @@ export async function getSocioActual(): Promise<SocioActual | null> {
     .select(
       "id, user_id, nombre, apellido, email, rol, estado, motivo_rechazo, confirmado_en, expira_en",
     )
-    .eq("user_id", userData.user.id)
+    .eq("user_id", sesion.userId)
     .maybeSingle();
 
   if (rowError || !row) {

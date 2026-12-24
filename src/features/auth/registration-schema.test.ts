@@ -82,4 +82,23 @@ describe("registrationSchema", () => {
       );
     }
   });
+
+  it("acepta un correo de hasta 254 caracteres y rechaza uno de 255", () => {
+    const valido = registrationSchema.safeParse({
+      ...validRegistration,
+      email: `${"a".repeat(245)}@club.org`,
+    });
+    expect(valido.success).toBe(true);
+
+    const largo = registrationSchema.safeParse({
+      ...validRegistration,
+      email: `${"a".repeat(246)}@club.org`,
+    });
+    expect(largo.success).toBe(false);
+    if (!largo.success) {
+      expect(extractFieldErrors(largo.error).email).toBe(
+        "El correo electrónico es demasiado largo.",
+      );
+    }
+  });
 });

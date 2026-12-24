@@ -3,8 +3,8 @@ import { redirect } from "next/navigation";
 import { ClubBrand } from "@/components/layout/club-brand";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { TextLink } from "@/components/ui/text-link";
 import { Heading, Text } from "@/components/ui/typography";
+import { LogoutForm } from "@/features/auth/logout-form";
 import { getSocioActual } from "@/lib/auth/socio-actual";
 
 export const metadata: Metadata = {
@@ -25,11 +25,9 @@ export default async function InicioPage() {
   return (
     <div className="min-h-dvh bg-background">
       <header className="border-b border-line bg-surface">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-5 py-4 sm:px-8">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-8">
           <ClubBrand tone="default" />
-          <TextLink href="/login" className="text-sm">
-            Cerrar sesión
-          </TextLink>
+          <LogoutForm destino="/login" />
         </div>
       </header>
 

@@ -16,7 +16,6 @@ export default async function ForgotPasswordPage({ searchParams }: ForgotPasswor
   const { acceso } = await searchParams;
   const isAdmin = acceso === "admin";
   const loginHref = isAdmin ? "/admin/login" : "/login";
-  const resetHref = isAdmin ? "/restablecer-contrasena?acceso=admin" : "/restablecer-contrasena";
 
   return (
     <AuthShell
@@ -28,7 +27,7 @@ export default async function ForgotPasswordPage({ searchParams }: ForgotPasswor
         description="Ingresá tu correo electrónico y te enviaremos un enlace para restablecer tu contraseña."
         footer={<TextLink href={loginHref}>Volver a iniciar sesión</TextLink>}
       >
-        <ForgotPasswordForm resetHref={resetHref} />
+        <ForgotPasswordForm acceso={isAdmin ? "admin" : "socio"} />
       </AuthCard>
     </AuthShell>
   );

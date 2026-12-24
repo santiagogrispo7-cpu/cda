@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { EMAIL_PATTERN } from "./validation";
+import {
+  emailSchema,
+  extractFieldErrors as extractGenericFieldErrors,
+  passwordSchema,
+} from "./validation";
+
+export { passwordSchema };
 
 const nombreSchema = z
   .string()
@@ -57,20 +63,6 @@ const telefonoSchema = z
     "Ingresá un teléfono válido.",
   );
 
-const emailSchema = z
-  .string()
-  .trim()
-  .min(1, "Ingresá tu correo electrónico.")
-  .regex(EMAIL_PATTERN, "Ingresá un correo electrónico válido.");
-
-export const passwordSchema = z
-  .string()
-  .min(8, "La contraseña debe tener al menos 8 caracteres.")
-  .max(72, "La contraseña es demasiado larga.")
-  .regex(/[a-z]/, "La contraseña debe incluir al menos una letra minúscula.")
-  .regex(/[A-Z]/, "La contraseña debe incluir al menos una letra mayúscula.")
-  .regex(/\d/, "La contraseña debe incluir al menos un número.");
-
 const step1Fields = {
   dni: dniSchema,
   nombre: nombreSchema,
@@ -112,14 +104,5 @@ export type RegistrationField = keyof RegistrationInput;
 export type RegistrationFieldErrors = Partial<Record<RegistrationField, string>>;
 
 export function extractFieldErrors(error: z.ZodError): RegistrationFieldErrors {
-  const errors: RegistrationFieldErrors = {};
-
-  for (const issue of error.issues) {
-    const field = issue.path[0];
-    if (typeof field === "string" && !(field in errors)) {
-      errors[field as RegistrationField] = issue.message;
-    }
-  }
-
-  return errors;
+  return extractGenericFieldErrors<RegistrationField>(error);
 }

@@ -5,47 +5,81 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { TextLink } from "@/components/ui/text-link";
-import { getEmailError } from "./validation";
+import { solicitarRecuperacion } from "./recuperacion-actions";
+import {
+  extractFieldErrors,
+  forgotPasswordSchema,
+  type Acceso,
+  type ForgotPasswordField,
+} from "./validation";
 
 export type ForgotPasswordFormProps = {
-  resetHref?: string;
+  acceso?: Acceso;
 };
 
-export function ForgotPasswordForm({
-  resetHref = "/restablecer-contrasena",
-}: ForgotPasswordFormProps) {
+export function ForgotPasswordForm({ acceso = "socio" }: ForgotPasswordFormProps) {
   const emailRef = useRef<HTMLInputElement>(null);
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string | undefined>();
-  const [submitted, setSubmitted] = useState(false);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (isSubmitting) return;
 
-    const nextError = getEmailError(email);
-    setError(nextError);
+    setFeedback(null);
+    const parsed = forgotPasswordSchema.safeParse({ email });
 
-    if (nextError) {
+    if (!parsed.success) {
+      const fieldErrors = extractFieldErrors<ForgotPasswordField>(parsed.error);
+      setError(fieldErrors.email ?? "Revisá el correo electrónico ingresado.");
       emailRef.current?.focus();
       return;
     }
 
-    setSubmitted(true);
+    setError(undefined);
+    setIsSubmitting(true);
+
+    try {
+      const result = await solicitarRecuperacion(parsed.data, acceso);
+
+      if (result.ok) {
+        setSuccessMessage(result.message);
+        return;
+      }
+
+      if (result.fieldErrors?.email) {
+        setError(result.fieldErrors.email);
+        emailRef.current?.focus();
+      }
+
+      setFeedback(result.message);
+    } catch {
+      setFeedback(
+        "No pudimos enviar el correo de recuperación. Intentá nuevamente en unos minutos.",
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
-  if (submitted) {
+  if (successMessage) {
     return (
       <div className="space-y-5">
         <Alert variant="success" title="Revisá tu correo">
-          Si existe una cuenta con ese correo, vas a recibir un enlace para restablecer tu
-          contraseña.
+          {successMessage}
         </Alert>
-        <p className="text-sm leading-6 text-muted">
-          Vista previa del siguiente paso:{" "}
-          <TextLink href={resetHref}>establecer nueva contraseña</TextLink>.
-        </p>
-        <Button variant="secondary" size="lg" fullWidth onClick={() => setSubmitted(false)}>
+        <Button
+          variant="secondary"
+          size="lg"
+          fullWidth
+          onClick={() => {
+            setSuccessMessage(null);
+            setFeedback(null);
+          }}
+        >
           Usar otro correo
         </Button>
       </div>
@@ -53,7 +87,7 @@ export function ForgotPasswordForm({
   }
 
   return (
-    <form noValidate onSubmit={handleSubmit} className="space-y-5">
+    <form noValidate onSubmit={handleSubmit} className="space-y-5" aria-busy={isSubmitting}>
       <Field id="email" label="Correo electrónico" error={error}>
         <Input
           ref={emailRef}
@@ -67,14 +101,18 @@ export function ForgotPasswordForm({
           onChange={(event) => {
             setEmail(event.target.value);
             if (error) setError(undefined);
+            if (feedback) setFeedback(null);
           }}
+          disabled={isSubmitting}
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? "email-error" : undefined}
         />
       </Field>
 
-      <Button type="submit" size="lg" fullWidth>
-        Enviar enlace de recuperación
+      {feedback ? <Alert variant="error">{feedback}</Alert> : null}
+
+      <Button type="submit" size="lg" fullWidth disabled={isSubmitting}>
+        {isSubmitting ? "Enviando..." : "Enviar enlace de recuperación"}
       </Button>
     </form>
   );

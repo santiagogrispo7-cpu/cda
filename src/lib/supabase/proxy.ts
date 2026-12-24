@@ -1,10 +1,29 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { getSesionVerificada } from "@/lib/auth/session-security";
 import { getSupabaseEnv } from "./env";
 
+const RECOVERY_ALLOWED_PATHS = new Set(["/auth/callback", "/restablecer-contrasena"]);
+
+function redirectPreservingCookies(url: URL, source: NextResponse): NextResponse {
+  const redirectResponse = NextResponse.redirect(url);
+
+  for (const cookie of source.cookies.getAll()) {
+    redirectResponse.cookies.set(cookie);
+  }
+
+  source.headers.forEach((value, key) => {
+    if (key.toLowerCase() === "set-cookie") return;
+    redirectResponse.headers.set(key, value);
+  });
+
+  return redirectResponse;
+}
+
 /**
- * Refresca la sesión de Supabase en cada request y propaga las cookies
- * actualizadas tanto al request como a la respuesta.
+ * Refresca la sesión de Supabase en cada request, propaga las cookies
+ * actualizadas y bloquea accesos de sesiones de recuperación o con AMR
+ * inválida antes de llegar a las páginas protegidas.
  */
 export async function updateSession(request: NextRequest) {
   const { url, publishableKey } = getSupabaseEnv();
@@ -28,7 +47,29 @@ export async function updateSession(request: NextRequest) {
   });
 
   // No ejecutar código entre createServerClient y getClaims().
-  await supabase.auth.getClaims();
+  const sesion = await getSesionVerificada(supabase);
+  const { pathname } = request.nextUrl;
+
+  if (sesion.estado === "recuperacion") {
+    if (!RECOVERY_ALLOWED_PATHS.has(pathname)) {
+      return redirectPreservingCookies(
+        new URL("/restablecer-contrasena", request.url),
+        supabaseResponse,
+      );
+    }
+
+    return supabaseResponse;
+  }
+
+  if (sesion.estado === "invalida") {
+    if (pathname === "/admin/solicitudes") {
+      return redirectPreservingCookies(new URL("/admin/login", request.url), supabaseResponse);
+    }
+
+    if (pathname === "/inicio" || pathname === "/solicitud-pendiente") {
+      return redirectPreservingCookies(new URL("/login", request.url), supabaseResponse);
+    }
+  }
 
   return supabaseResponse;
 }

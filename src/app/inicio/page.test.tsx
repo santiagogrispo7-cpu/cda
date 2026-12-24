@@ -44,13 +44,15 @@ describe("InicioPage", () => {
     expect(screen.getByText("Portal de socios")).toBeInTheDocument();
   });
 
-  it("permite cerrar sesión y volver al login", async () => {
+  it("ofrece cerrar sesión desde un formulario que envía el destino de socio", async () => {
     getSocioActualMock.mockResolvedValue(socioAprobado);
 
     const element = await InicioPage();
     render(element);
 
-    expect(screen.getByRole("link", { name: "Cerrar sesión" })).toHaveAttribute("href", "/login");
+    expect(screen.getByRole("button", { name: "Cerrar sesión" })).toBeInTheDocument();
+    expect(screen.getByDisplayValue("socio")).toHaveAttribute("name", "destino");
+    expect(screen.queryByRole("link", { name: "Cerrar sesión" })).not.toBeInTheDocument();
   });
 
   it("redirige al login si no hay sesión", async () => {
@@ -59,9 +61,12 @@ describe("InicioPage", () => {
     await expect(InicioPage()).rejects.toThrow("REDIRECT:/login");
   });
 
-  it("no muestra información privada si la solicitud está pendiente", async () => {
-    getSocioActualMock.mockResolvedValue({ ...socioAprobado, estado: "pendiente" });
+  it.each(["pendiente", "rechazada", "expirada"] as const)(
+    "no muestra información privada si la solicitud está %s",
+    async (estado) => {
+      getSocioActualMock.mockResolvedValue({ ...socioAprobado, estado });
 
-    await expect(InicioPage()).rejects.toThrow("REDIRECT:/solicitud-pendiente");
-  });
+      await expect(InicioPage()).rejects.toThrow("REDIRECT:/solicitud-pendiente");
+    },
+  );
 });

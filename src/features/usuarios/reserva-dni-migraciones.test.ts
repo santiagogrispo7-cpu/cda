@@ -183,6 +183,37 @@ describe("migración B: reserva temporal de DNI", () => {
     expect(schemaSql).not.toContain("create trigger socios_handle_new_user");
   });
 
+  it("registra expirada antes que correo_confirmado cuando la confirmación llega vencida", () => {
+    const functionStart = schemaSql.indexOf(
+      "create or replace function public.handle_email_confirmed()",
+    );
+    const functionEnd = schemaSql.indexOf(
+      "revoke all on function public.handle_email_confirmed()",
+      functionStart,
+    );
+    const expiredUpdate = schemaSql.indexOf(
+      "update public.socios set confirmado_en = new.email_confirmed_at, estado = 'expirada' where id = v_socio.id;",
+      functionStart,
+    );
+    const expiredEvent = schemaSql.indexOf(
+      "values ( v_socio.id, 'expirada', 'pendiente', 'expirada', null, 'sistema', 'confirmación posterior al vencimiento', v_ahora );",
+      expiredUpdate,
+    );
+    const confirmedEvent = schemaSql.indexOf(
+      "values ( v_socio.id, 'correo_confirmado', 'expirada', 'expirada', new.id, 'usuario', null, v_ahora );",
+      expiredUpdate,
+    );
+
+    expect(functionStart).toBeGreaterThan(-1);
+    expect(functionEnd).toBeGreaterThan(functionStart);
+    expect(expiredUpdate).toBeGreaterThan(functionStart);
+    expect(expiredEvent).toBeGreaterThan(expiredUpdate);
+    expect(confirmedEvent).toBeGreaterThan(expiredEvent);
+    expect(schemaSql.slice(expiredUpdate, functionEnd)).not.toContain(
+      "'correo_confirmado', 'pendiente', 'pendiente'",
+    );
+  });
+
   it("impide aprobar una solicitud vencida después de obtener el bloqueo", () => {
     expect(schemaSql).toContain("if v_expira_en is null or v_expira_en <= v_ahora then");
     expect(schemaSql).toContain("and expira_en > v_ahora");

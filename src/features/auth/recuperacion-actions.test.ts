@@ -1,0 +1,527 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createClient } from "@/lib/supabase/server";
+import {
+  restablecerContrasena,
+  solicitarRecuperacion,
+} from "./recuperacion-actions";
+
+const headersMock = vi.hoisted(() => vi.fn());
+
+vi.mock("next/headers", () => ({
+  headers: headersMock,
+}));
+
+vi.mock("@/lib/supabase/server", () => ({
+  createClient: vi.fn(),
+}));
+
+const createClientMock = vi.mocked(createClient);
+
+type AuthErrorMock = {
+  message?: string;
+  status?: number;
+  code?: string;
+};
+
+const RECOVERY_CLAIMS = {
+  sub: "user-1",
+  amr: [{ method: "recovery" }],
+  app_metadata: {},
+};
+
+const NORMAL_CLAIMS = {
+  sub: "user-1",
+  amr: [{ method: "password" }],
+  app_metadata: {},
+};
+
+const MENSAJE_CONTRASENA_ACTUALIZADA =
+  "Tu contraseña se actualizó correctamente. Volvé a iniciar sesión con la nueva contraseña.";
+const MENSAJE_ENLACE_INVALIDO =
+  "El enlace para restablecer la contraseña venció o no es válido. Pedí uno nuevo.";
+
+function mockSupabase(
+  options: {
+    resetError?: AuthErrorMock | null;
+    updateError?: AuthErrorMock | null;
+    claims?: unknown;
+    claimsData?: { data: { claims: unknown } | null; error: unknown } | null;
+    claimsError?: unknown;
+    signOutGlobalError?: AuthErrorMock | null;
+    signOutLocalError?: AuthErrorMock | null;
+    signOutGlobalRejects?: boolean;
+    signOutLocalRejects?: boolean;
+  } = {},
+) {
+  const resetPasswordForEmail = vi.fn().mockResolvedValue({
+    data: {},
+    error: options.resetError ?? null,
+  });
+  const updateUser = vi.fn().mockResolvedValue({
+    data: { user: { id: "user-1" } },
+    error: options.updateError ?? null,
+  });
+  const getClaims = vi.fn().mockResolvedValue(
+    options.claimsError
+      ? { data: null, error: options.claimsError }
+      : options.claimsData !== undefined
+        ? options.claimsData
+        : {
+            data: {
+              claims: options.claims !== undefined ? options.claims : RECOVERY_CLAIMS,
+            },
+            error: null,
+          },
+  );
+  const signOut = vi.fn().mockImplementation(async ({ scope }: { scope: string }) => {
+    if (scope === "global") {
+      if (options.signOutGlobalRejects) {
+        throw new Error("Error de red con token secreto");
+      }
+      return { error: options.signOutGlobalError ?? null };
+    }
+
+    if (options.signOutLocalRejects) {
+      throw new Error("Error de red local con token secreto");
+    }
+    return { error: options.signOutLocalError ?? null };
+  });
+
+  createClientMock.mockResolvedValue({
+    auth: { resetPasswordForEmail, updateUser, getClaims, signOut },
+  } as never);
+
+  return { resetPasswordForEmail, updateUser, getClaims, signOut };
+}
+
+function getRedirectTo(call: unknown[] | undefined): string | undefined {
+  const options = call?.[1] as { redirectTo?: string } | undefined;
+  return options?.redirectTo;
+}
+
+describe("solicitarRecuperacion", () => {
+  let consoleErrorSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    createClientMock.mockReset();
+    headersMock.mockReset();
+    headersMock.mockResolvedValue(new Headers({ origin: "http://localhost:3000" }));
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "");
+    consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    consoleErrorSpy.mockRestore();
+  });
+
+  it("valida el correo sin llamar a Supabase", async () => {
+    const result = await solicitarRecuperacion({ email: "invalido" }, "socio");
+
+    expect(result).toEqual({
+      ok: false,
+      message: "Revisá los datos ingresados.",
+      fieldErrors: { email: "Ingresá un correo electrónico válido." },
+    });
+    expect(createClientMock).not.toHaveBeenCalled();
+  });
+
+  it("rechaza un contexto de acceso inválido sin llamar a Supabase", async () => {
+    const result = await solicitarRecuperacion({ email: "socio@club.org" }, "otro");
+
+    expect(result).toEqual({
+      ok: false,
+      message: "No pudimos enviar el correo de recuperación. Intentá nuevamente en unos minutos.",
+    });
+    expect(createClientMock).not.toHaveBeenCalled();
+  });
+
+  it("envía la recuperación de socio con callback al restablecimiento", async () => {
+    const { resetPasswordForEmail } = mockSupabase();
+
+    const result = await solicitarRecuperacion(
+      { email: "  socio@club.org  " },
+      "socio",
+    );
+
+    expect(result).toEqual({
+      ok: true,
+      message:
+        "Si existe una cuenta con ese correo, vas a recibir un enlace para restablecer tu contraseña.",
+    });
+    const call = resetPasswordForEmail.mock.calls[0];
+    expect(call?.[0]).toBe("socio@club.org");
+    const redirectTo = getRedirectTo(call);
+    expect(redirectTo).toBeDefined();
+    const url = new URL(redirectTo ?? "");
+    expect(url.origin).toBe("http://localhost:3000");
+    expect(url.pathname).toBe("/auth/callback");
+    expect(url.searchParams.get("next")).toBe("/restablecer-contrasena");
+  });
+
+  it("conserva el contexto administrativo en el callback de recuperación", async () => {
+    const { resetPasswordForEmail } = mockSupabase();
+
+    const result = await solicitarRecuperacion({ email: "admin@club.org" }, "admin");
+
+    expect(result.ok).toBe(true);
+    const url = new URL(getRedirectTo(resetPasswordForEmail.mock.calls[0]) ?? "");
+    expect(url.origin).toBe("http://localhost:3000");
+    expect(url.pathname).toBe("/auth/callback");
+    expect(url.searchParams.get("next")).toBe("/restablecer-contrasena?acceso=admin");
+  });
+
+  it("prioriza NEXT_PUBLIC_SITE_URL frente a los headers del request", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://club.example.org/");
+    const { resetPasswordForEmail } = mockSupabase();
+
+    await solicitarRecuperacion({ email: "socio@club.org" }, "socio");
+
+    const url = new URL(getRedirectTo(resetPasswordForEmail.mock.calls[0]) ?? "");
+    expect(url.origin).toBe("https://club.example.org");
+    expect(headersMock).not.toHaveBeenCalled();
+  });
+
+  it("usa host y protocolo reenviados cuando no hay origin ni URL configurada", async () => {
+    headersMock.mockResolvedValue(
+      new Headers({
+        "x-forwarded-host": "club.example.org",
+        "x-forwarded-proto": "https",
+      }),
+    );
+    const { resetPasswordForEmail } = mockSupabase();
+
+    await solicitarRecuperacion({ email: "socio@club.org" }, "socio");
+
+    const url = new URL(getRedirectTo(resetPasswordForEmail.mock.calls[0]) ?? "");
+    expect(url.origin).toBe("https://club.example.org");
+  });
+
+  it("omite redirectTo si no se puede determinar el origen del sitio", async () => {
+    headersMock.mockResolvedValue(new Headers());
+    const { resetPasswordForEmail } = mockSupabase();
+
+    const result = await solicitarRecuperacion({ email: "socio@club.org" }, "socio");
+
+    expect(result.ok).toBe(true);
+    expect(getRedirectTo(resetPasswordForEmail.mock.calls[0])).toBeUndefined();
+  });
+
+  it("no revela si el correo existe y devuelve el mismo mensaje de éxito", async () => {
+    const { resetPasswordForEmail } = mockSupabase();
+
+    const result = await solicitarRecuperacion({ email: "noexiste@club.org" }, "socio");
+
+    expect(result).toEqual({
+      ok: true,
+      message:
+        "Si existe una cuenta con ese correo, vas a recibir un enlace para restablecer tu contraseña.",
+    });
+    expect(resetPasswordForEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it("traduce el límite de intentos a un mensaje seguro", async () => {
+    mockSupabase({ resetError: { status: 429 } });
+
+    const result = await solicitarRecuperacion({ email: "socio@club.org" }, "socio");
+
+    expect(result).toEqual({
+      ok: false,
+      message: "Demasiados intentos. Esperá unos minutos y volvé a intentar.",
+    });
+    expect(consoleErrorSpy).not.toHaveBeenCalled();
+  });
+
+  it("devuelve un error seguro y registra sin datos sensibles ante un fallo desconocido", async () => {
+    mockSupabase({
+      resetError: { message: "Database error", status: 500, code: "unexpected" },
+    });
+
+    const result = await solicitarRecuperacion({ email: "socio@club.org" }, "socio");
+
+    expect(result).toEqual({
+      ok: false,
+      message: "No pudimos enviar el correo de recuperación. Intentá nuevamente en unos minutos.",
+    });
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      "Error al solicitar la recuperación de contraseña.",
+      { status: 500, code: "unexpected" },
+    );
+    expect(JSON.stringify(consoleErrorSpy.mock.calls)).not.toContain("socio@club.org");
+  });
+});
+
+describe("restablecerContrasena", () => {
+  let consoleErrorSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    createClientMock.mockReset();
+    consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    consoleErrorSpy.mockRestore();
+  });
+
+  it("valida los campos sin llamar a Supabase", async () => {
+    const mismatch = await restablecerContrasena({
+      password: "ClaveNueva1",
+      confirmPassword: "OtraClave2",
+    });
+
+    expect(mismatch).toEqual({
+      ok: false,
+      message: "Revisá los datos ingresados.",
+      fieldErrors: { confirmPassword: "Las contraseñas no coinciden." },
+    });
+
+    const weak = await restablecerContrasena({
+      password: "clavesegura1",
+      confirmPassword: "clavesegura1",
+    });
+
+    expect(weak.ok).toBe(false);
+    if (!weak.ok) {
+      expect(weak.fieldErrors?.password).toBe(
+        "La contraseña debe incluir al menos una letra mayúscula.",
+      );
+    }
+    expect(createClientMock).not.toHaveBeenCalled();
+  });
+
+  it("actualiza la contraseña con sesión de recuperación, cierra la sesión y redirige al login de socio", async () => {
+    const { updateUser, signOut } = mockSupabase();
+
+    const result = await restablecerContrasena({
+      password: "ClaveNueva1",
+      confirmPassword: "ClaveNueva1",
+    });
+
+    expect(result).toEqual({
+      ok: true,
+      message: MENSAJE_CONTRASENA_ACTUALIZADA,
+      redirectTo: "/login?contrasena-actualizada=1",
+    });
+    expect(updateUser).toHaveBeenCalledWith({ password: "ClaveNueva1" });
+    expect(signOut).toHaveBeenCalledTimes(1);
+    expect(signOut).toHaveBeenCalledWith({ scope: "global" });
+  });
+
+  it.each(["admin_general", "admin_socios", "admin_contenido"] as const)(
+    "redirige al login administrativo cuando el rol de personal es %s",
+    async (role) => {
+      const { updateUser, signOut } = mockSupabase({
+        claims: {
+          sub: "admin-1",
+          amr: [{ method: "recovery" }],
+          app_metadata: { role },
+        },
+      });
+
+      const result = await restablecerContrasena({
+        password: "ClaveNueva1",
+        confirmPassword: "ClaveNueva1",
+      });
+
+      expect(result).toEqual({
+        ok: true,
+        message: MENSAJE_CONTRASENA_ACTUALIZADA,
+        redirectTo: "/admin/login?contrasena-actualizada=1",
+      });
+      expect(updateUser).toHaveBeenCalledWith({ password: "ClaveNueva1" });
+      expect(signOut).toHaveBeenCalledWith({ scope: "global" });
+    },
+  );
+
+  it.each([{}, { role: "socio" }, { role: "admin" }])(
+    "redirige al login de socio si app_metadata no tiene un rol de personal válido (%j)",
+    async (appMetadata) => {
+      mockSupabase({
+        claims: {
+          sub: "user-1",
+          amr: [{ method: "recovery" }],
+          app_metadata: appMetadata,
+        },
+      });
+
+      const result = await restablecerContrasena({
+        password: "ClaveNueva1",
+        confirmPassword: "ClaveNueva1",
+      });
+
+      expect(result).toEqual({
+        ok: true,
+        message: MENSAJE_CONTRASENA_ACTUALIZADA,
+        redirectTo: "/login?contrasena-actualizada=1",
+      });
+    },
+  );
+
+  it.each([
+    ["una sesión normal", { claims: NORMAL_CLAIMS }],
+    ["una AMR vacía", { claims: { sub: "user-1", amr: [], app_metadata: {} } }],
+    ["una AMR malformada", { claims: { sub: "user-1", amr: [null] } }],
+    ["una sesión ausente", { claimsData: { data: null, error: null } }],
+    ["claims sin usuario", { claims: { amr: [{ method: "recovery" }] } }],
+    ["un error de sesión", { claimsError: { status: 401, code: "session_not_found" } }],
+    ["un error inesperado de Auth", { claimsError: { status: 500, code: "unexpected" } }],
+  ])(
+    "rechaza el cambio de contraseña con %s sin llamar a updateUser",
+    async (_caso, options) => {
+      const { updateUser, signOut } = mockSupabase(options);
+
+      const result = await restablecerContrasena({
+        password: "ClaveNueva1",
+        confirmPassword: "ClaveNueva1",
+      });
+
+      expect(result).toEqual({ ok: false, message: MENSAJE_ENLACE_INVALIDO });
+      expect(updateUser).not.toHaveBeenCalled();
+      expect(signOut).not.toHaveBeenCalled();
+    },
+  );
+
+  it("exige que la contraseña nueva sea distinta de la anterior", async () => {
+    mockSupabase({
+      updateError: { code: "same_password", message: "New password should be different" },
+    });
+
+    const result = await restablecerContrasena({
+      password: "ClaveNueva1",
+      confirmPassword: "ClaveNueva1",
+    });
+
+    expect(result).toEqual({
+      ok: false,
+      message: "La contraseña nueva debe ser distinta de la anterior.",
+    });
+  });
+
+  it("informa cuando la contraseña es demasiado débil", async () => {
+    mockSupabase({
+      updateError: {
+        code: "weak_password",
+        message: "Password is known to be weak and easy to guess",
+      },
+    });
+
+    const result = await restablecerContrasena({
+      password: "ClaveNueva1",
+      confirmPassword: "ClaveNueva1",
+    });
+
+    expect(result).toEqual({
+      ok: false,
+      message: "Esa contraseña no es lo suficientemente segura. Elegí una diferente.",
+    });
+  });
+
+  it("informa que el enlace venció cuando la sesión de recuperación no es válida al actualizar", async () => {
+    mockSupabase({
+      updateError: { status: 401, message: "Invalid JWT", code: "bad_jwt" },
+    });
+
+    const result = await restablecerContrasena({
+      password: "ClaveNueva1",
+      confirmPassword: "ClaveNueva1",
+    });
+
+    expect(result).toEqual({
+      ok: false,
+      message: MENSAJE_ENLACE_INVALIDO,
+    });
+  });
+
+  it("traduce el límite de intentos a un mensaje seguro", async () => {
+    mockSupabase({ updateError: { status: 429 } });
+
+    const result = await restablecerContrasena({
+      password: "ClaveNueva1",
+      confirmPassword: "ClaveNueva1",
+    });
+
+    expect(result).toEqual({
+      ok: false,
+      message: "Demasiados intentos. Esperá unos minutos y volvé a intentar.",
+    });
+  });
+
+  it("devuelve un error seguro y registra sin contraseña ante un fallo desconocido", async () => {
+    mockSupabase({
+      updateError: { message: "Database error", status: 500, code: "unexpected" },
+    });
+
+    const result = await restablecerContrasena({
+      password: "ClaveNueva1",
+      confirmPassword: "ClaveNueva1",
+    });
+
+    expect(result).toEqual({
+      ok: false,
+      message: "No pudimos actualizar tu contraseña. Intentá nuevamente en unos minutos.",
+    });
+    expect(consoleErrorSpy).toHaveBeenCalledWith("Error al restablecer la contraseña.", {
+      status: 500,
+      code: "unexpected",
+    });
+    expect(JSON.stringify(consoleErrorSpy.mock.calls)).not.toContain("ClaveNueva1");
+  });
+
+  it("intenta el cierre local si falla el cierre global de sesión", async () => {
+    const { signOut } = mockSupabase({
+      signOutGlobalError: { message: "Error de red con token secreto", status: 500 },
+    });
+
+    const result = await restablecerContrasena({
+      password: "ClaveNueva1",
+      confirmPassword: "ClaveNueva1",
+    });
+
+    expect(result.ok).toBe(true);
+    expect(signOut).toHaveBeenNthCalledWith(1, { scope: "global" });
+    expect(signOut).toHaveBeenNthCalledWith(2, { scope: "local" });
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      "No se pudo cerrar la sesión global tras cambiar la contraseña; se intenta el cierre local.",
+      { status: 500, code: undefined },
+    );
+    expect(JSON.stringify(consoleErrorSpy.mock.calls)).not.toContain("token secreto");
+  });
+
+  it("intenta el cierre local si el cierre global lanza una excepción", async () => {
+    const { signOut } = mockSupabase({ signOutGlobalRejects: true });
+
+    const result = await restablecerContrasena({
+      password: "ClaveNueva1",
+      confirmPassword: "ClaveNueva1",
+    });
+
+    expect(result.ok).toBe(true);
+    expect(signOut).toHaveBeenNthCalledWith(1, { scope: "global" });
+    expect(signOut).toHaveBeenNthCalledWith(2, { scope: "local" });
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      "Error inesperado al cerrar la sesión global tras cambiar la contraseña; se intenta el cierre local.",
+      { status: undefined, code: undefined },
+    );
+    expect(JSON.stringify(consoleErrorSpy.mock.calls)).not.toContain("token secreto");
+  });
+
+  it("registra sin exponer secretos si fallan los cierres global y local", async () => {
+    const { signOut } = mockSupabase({
+      signOutGlobalRejects: true,
+      signOutLocalRejects: true,
+    });
+
+    const result = await restablecerContrasena({
+      password: "ClaveNueva1",
+      confirmPassword: "ClaveNueva1",
+    });
+
+    expect(result.ok).toBe(true);
+    expect(signOut).toHaveBeenCalledTimes(2);
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      "Error inesperado al cerrar la sesión local tras cambiar la contraseña.",
+      { status: undefined, code: undefined },
+    );
+    expect(JSON.stringify(consoleErrorSpy.mock.calls)).not.toContain("token secreto");
+  });
+});
