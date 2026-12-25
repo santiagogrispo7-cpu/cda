@@ -6,6 +6,7 @@ const MIGRATIONS_DIR = path.resolve(process.cwd(), "supabase", "migrations");
 const MIGRATION = "20261224090000_recuperacion_admin.sql";
 const ANTERIOR = "20261223120000_endurecimiento_auth_solicitudes.sql";
 const POSTERIOR = "20261225090000_estado_membresia.sql";
+const POSTERIOR_CUOTAS_PAGOS = "20261225100000_cuotas_pagos.sql";
 
 function normalize(sql: string): string {
   return sql.replace(/--.*$/gm, "").replace(/\s+/g, " ").trim().toLowerCase();
@@ -92,14 +93,15 @@ const RPCS = [
 ] as const;
 
 describe("migración G: orden y alcance", () => {
-  it("se aplica después de la migración F y antes de la migración H de membresía", () => {
+  it("se aplica después de la migración F y antes de las migraciones H e I", () => {
     const migrations = readdirSync(MIGRATIONS_DIR)
       .filter((name) => name.endsWith(".sql"))
       .sort();
 
     expect(migrations.indexOf(MIGRATION)).toBeGreaterThan(migrations.indexOf(ANTERIOR));
     expect(migrations.indexOf(MIGRATION)).toBeLessThan(migrations.indexOf(POSTERIOR));
-    expect(migrations.indexOf(POSTERIOR)).toBe(migrations.length - 1);
+    expect(migrations.indexOf(POSTERIOR)).toBeLessThan(migrations.indexOf(POSTERIOR_CUOTAS_PAGOS));
+    expect(migrations.indexOf(POSTERIOR_CUOTAS_PAGOS)).toBe(migrations.length - 1);
   });
 
   it("no ejecuta DDL destructivo ni modifica usuarios o datos existentes", () => {

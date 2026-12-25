@@ -83,7 +83,11 @@ export default async function SociosPage({ searchParams }: SociosPageProps = {})
               Consultá el registro de socios y accedé a la ficha individual de cada uno.
             </Text>
           </div>
-          <TextLink href="/admin/solicitudes">Ver solicitudes</TextLink>
+          <div className="flex flex-wrap items-center gap-4">
+            <TextLink href="/admin/socios/cuotas">Cuotas y pagos</TextLink>
+            <TextLink href="/admin/socios/configuracion">Configuración</TextLink>
+            <TextLink href="/admin/solicitudes">Ver solicitudes</TextLink>
+          </div>
         </div>
 
         <form

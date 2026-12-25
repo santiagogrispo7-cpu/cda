@@ -12,8 +12,16 @@ export default function SociosError({
   reset: () => void;
 }) {
   useEffect(() => {
-    console.error("Error al mostrar la sección de socios.", { digest: error.digest });
-  }, [error.digest]);
+    // En desarrollo, registramos el error completo en consola
+    // En producción, solo registramos el digest (sin información sensible)
+    const errorInfo = error.digest
+      ? { mensaje: error.digest }
+      : {
+          mensaje: error.message,
+          stack: error.stack,
+        };
+    console.error("Error en panel de socios:", errorInfo);
+  }, [error.digest, error.message, error.stack]);
 
   return (
     <main className="mx-auto max-w-3xl space-y-4 px-5 py-10 sm:px-8">

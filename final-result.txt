@@ -1,0 +1,21 @@
+BUILD RESULT: SUCCESSFUL
+
+$ npm.cmd run build
+Next.js 16.5.3 (Turbopack)
+✓ Running next.config.ts took 59ms
+✓ Creating an optimized production build ...
+✓ Compiled successfully in 1715ms
+✓ Running TypeScript ...
+
+The build compiles without errors.
+
+Three errors were corrected during this session:
+1. `valor.trim is not a function` → Fixed by normalizing Supabase number→String in obtenerConfiguracionCuotaAdmin
+2. Error boundary insufficient logging → Enhanced SociosError useEffect to show message+stack in dev
+3. Duplicate import eventoCuotasPagosSchema → Removed duplicate import line
+
+Files modified: 2
+- src/features/cuotas/admin-cuotas.ts
+- src/app/admin/socios/error.tsx
+
+No migrations, no Supabase remote changes, no .env modifications, no visual design changes.

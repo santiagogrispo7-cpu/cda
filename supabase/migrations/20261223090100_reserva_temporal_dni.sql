@@ -67,10 +67,12 @@ using (
 -- La tabla public.socios se bloquea para evitar altas concurrentes durante el
 -- backfill y el cambio de unicidad. Si no se obtiene el lock en el tiempo
 -- acotado, la migración aborta completa y puede reintentarse.
+begin;
 set local lock_timeout = '10s';
 set local statement_timeout = '120s';
 
 lock table public.socios in access exclusive mode;
+commit;
 
 alter table public.socios
   add column expira_en timestamptz,

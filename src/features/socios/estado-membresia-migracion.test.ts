@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 const MIGRATIONS_DIR = path.resolve(process.cwd(), "supabase", "migrations");
 const MIGRATION = "20261225090000_estado_membresia.sql";
 const RECUPERACION_ADMIN_MIGRATION = "20261224090000_recuperacion_admin.sql";
+const CUOTAS_PAGOS_MIGRATION = "20261225100000_cuotas_pagos.sql";
 
 function readMigration(name: string): string {
   return readFileSync(path.join(MIGRATIONS_DIR, name), "utf8");
@@ -46,16 +47,18 @@ function extractPolicy(name: string): string {
 }
 
 describe("migración H: orden, alcance e integridad de datos", () => {
-  it("se aplica después de G y es la última migración", () => {
+  it("se aplica después de G y antes de la migración I de cuotas y pagos", () => {
     const migrations = readdirSync(MIGRATIONS_DIR)
       .filter((name) => name.endsWith(".sql"))
       .sort();
     const recuperacionIndex = migrations.indexOf(RECUPERACION_ADMIN_MIGRATION);
     const membresiaIndex = migrations.indexOf(MIGRATION);
+    const cuotasPagosIndex = migrations.indexOf(CUOTAS_PAGOS_MIGRATION);
 
     expect(recuperacionIndex).toBeGreaterThan(-1);
     expect(membresiaIndex).toBeGreaterThan(recuperacionIndex);
-    expect(membresiaIndex).toBe(migrations.length - 1);
+    expect(cuotasPagosIndex).toBeGreaterThan(membresiaIndex);
+    expect(cuotasPagosIndex).toBe(migrations.length - 1);
   });
 
   it("solo crea el enum, las columnas, la auditoría y las dos RPC de membresía", () => {

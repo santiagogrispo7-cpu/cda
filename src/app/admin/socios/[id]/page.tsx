@@ -5,6 +5,7 @@ import { ClubBrand } from "@/components/layout/club-brand";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { TextLink } from "@/components/ui/text-link";
 import { Heading, Text } from "@/components/ui/typography";
 import { LogoutForm } from "@/features/auth/logout-form";
 import { AdminMembresiaAcciones } from "@/features/socios/admin-membresia-acciones";
@@ -225,6 +226,25 @@ function DetalleSocio({
               </table>
             </div>
           )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Cuotas y pagos</CardTitle>
+          <CardDescription>
+            Consultá el historial de cuotas del socio o registrá un pago a su nombre.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-wrap items-center gap-4">
+          <TextLink href={`/admin/socios/cuotas?socioId=${socio.id}`}>
+            Ver cuotas y pagos del socio
+          </TextLink>
+          {socio.estado === "aprobada" ? (
+            <TextLink href={`/admin/socios/pagos/nuevo?socioId=${socio.id}`}>
+              Registrar pago
+            </TextLink>
+          ) : null}
         </CardContent>
       </Card>
 

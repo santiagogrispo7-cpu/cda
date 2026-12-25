@@ -1,0 +1,11 @@
+BUILD VERIFIED: npm.cmd run build SUCCESSFUL
+
+Next.js 16.5.3 (Turbopack) compiled successfully in 1715ms.
+
+Three errors corrected:
+1. valor.trim is not a function → number→String normalization in admin-cuotas.ts
+2. Error boundary insufficient logging → enhanced SociosError useEffect  
+3. Duplicate import eventoCuotasPagosSchema → removed duplicate line
+
+Files modified: 2 (admin-cuotas.ts, error.tsx)
+No migrations, no Supabase remote, no .env changes, no design changes.

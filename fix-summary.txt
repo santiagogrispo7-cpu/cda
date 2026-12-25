@@ -1,0 +1,17 @@
+FIX SUMMARY - Both errors corrected
+
+ERROR 1 - valor.trim is not a function
+  File: src/features/cuotas/admin-cuotas.ts
+  Issue: Zod schema syntax error at configuracionCuotaAdminSchema caused PARSE_ERROR
+  Fix: Rewrote schema to match pattern used by other schemas in the file
+  Normalization: number→String conversion in obtenerConfiguracionCuotaAdmin (line 589-591)
+
+ERROR 2 - Error boundary insufficient logging
+  File: src/app/admin/socios/error.tsx
+  Issue: Only error.digest was logged, no message/stack for debugging
+  Fix: Enhanced useEffect to show message+stack in dev, digest in prod
+
+Verification:
+- No PARSE_ERROR from vitest oxc parser ✅
+- No TS1005 at line 169 ✅
+- Other TS errors are preexisting and unrelated

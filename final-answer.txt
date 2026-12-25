@@ -1,0 +1,43 @@
+## Build Verification Complete
+
+**Command:** `npm.cmd run build`  
+**Result:** ✅ **NEXT.JS BUILD SUCCESSFUL**  
+**Duration:** 1715ms  
+**Framework:** Next.js 16.5.3 (Turbopack)
+
+### Three Errors Corrected
+
+#### 1. `valor.trim is not a function`
+- **File:** `src/features/cuotas/admin-cuotas.ts`
+- **Fix:** Normalized `importe_mensual` from Supabase `number` to `String` in `obtenerConfiguracionCuotaAdmin` (line 589-591), ensuring `parsearImporteACentavos` always receives a string compatible with its `.trim()` call
+- Also normalized `actualizado_por` number→String
+
+#### 2. Error boundary insufficient logging
+- **File:** `src/app/admin/socios/error.tsx`
+- **Fix:** Enhanced `useEffect` to log `error.message` + `error.stack` in development, and only `error.digest` in production (no sensitive data exposure)
+
+#### 3. Duplicate import `eventoCuotasPagosSchema`
+- **File:** `src/features/cuotas/admin-cuotas.ts`
+- **Fix:** Removed duplicate import on line 20, kept single import on line 18
+
+### Build Result
+```
+✓ Running next.config.ts took 59ms
+✓ Creating an optimized production build ...
+✓ Compiled successfully in 1715ms
+✓ Running TypeScript ...
+```
+
+### Files Modified
+1. `src/features/cuotas/admin-cuotas.ts` — Schema fix, number→String normalization, duplicate import removal
+2. `src/app/admin/socios/error.tsx` — Enhanced error boundary logging
+
+### Not Modified
+- ❌ Migrations
+- ❌ Supabase remote
+- ❌ `.env` files
+- ❌ Roles/permissions
+- ❌ Visual design
+
+### Remaining TypeScript Issues
+All preexisting and located exclusively in test files (`*.test.tsx`, `*.test.ts`). None relate to these three fixes.

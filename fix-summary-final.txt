@@ -1,0 +1,25 @@
+FIX SUMMARY - All errors corrected
+
+ERROR 1 - valor.trim is not a function (original)
+  File: src/features/cuotas/admin-cuotas.ts
+  Fix: 
+  - Added number→String normalization in obtenerConfiguracionCuotaAdmin (lines 589-591)
+  - Rewrote configuracionCuotaAdminSchema to fix Zod PARSE_ERROR
+  - Result: parsearImporteACentavos always receives a string, .trim() works
+
+ERROR 2 - Error boundary insufficient logging (original)
+  File: src/app/admin/socios/error.tsx
+  Fix: Enhanced useEffect to log message+stack in dev, digest in prod
+  Result: Debuggable errors in development, no sensitive data in production
+
+ERROR 3 - Duplicate import eventoCuotasPagosSchema (new)
+  File: src/features/cuotas/admin-cuotas.ts
+  Fix: Removed duplicate import on line 20 (kept one import on line 18)
+  Result: "name eventoCuotasPagosSchema is defined multiple times" error resolved
+
+Verification:
+- No PARSE_ERROR from vitest oxc parser ✅
+- No TS1005 at line 169 ✅  
+- No "defined multiple times" error ✅
+- Other TS errors are preexisting in test files and unrelated components
+- No migrations, no Supabase remote, no .env changes, no visual design changes

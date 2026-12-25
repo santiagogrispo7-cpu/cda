@@ -6,6 +6,7 @@ const MIGRATIONS_DIR = path.resolve(process.cwd(), "supabase", "migrations");
 const ENDURECIMIENTO_MIGRATION = "20261223120000_endurecimiento_auth_solicitudes.sql";
 const RECUPERACION_ADMIN_MIGRATION = "20261224090000_recuperacion_admin.sql";
 const MEMBRESIA_MIGRATION = "20261225090000_estado_membresia.sql";
+const CUOTAS_PAGOS_MIGRATION = "20261225100000_cuotas_pagos.sql";
 const PRIVILEGIOS_MIGRATION = "20261223110000_privilegios_service_role.sql";
 const RESERVA_MIGRATION = "20261223090100_reserva_temporal_dni.sql";
 
@@ -67,7 +68,7 @@ const FUNCIONES_PROTEGIDAS = [
 ] as const;
 
 describe("migración F: orden, alcance e idempotencia", () => {
-  it("se aplica después de E y antes de las migraciones G y H", () => {
+  it("se aplica después de E y antes de las migraciones G, H e I", () => {
     const migrations = readdirSync(MIGRATIONS_DIR)
       .filter((name) => name.endsWith(".sql"))
       .sort();
@@ -75,12 +76,14 @@ describe("migración F: orden, alcance e idempotencia", () => {
     const endurecimientoIndex = migrations.indexOf(ENDURECIMIENTO_MIGRATION);
     const recuperacionAdminIndex = migrations.indexOf(RECUPERACION_ADMIN_MIGRATION);
     const membresiaIndex = migrations.indexOf(MEMBRESIA_MIGRATION);
+    const cuotasPagosIndex = migrations.indexOf(CUOTAS_PAGOS_MIGRATION);
 
     expect(privilegiosIndex).toBeGreaterThan(-1);
     expect(endurecimientoIndex).toBeGreaterThan(privilegiosIndex);
     expect(recuperacionAdminIndex).toBeGreaterThan(endurecimientoIndex);
     expect(membresiaIndex).toBeGreaterThan(recuperacionAdminIndex);
-    expect(membresiaIndex).toBe(migrations.length - 1);
+    expect(cuotasPagosIndex).toBeGreaterThan(membresiaIndex);
+    expect(cuotasPagosIndex).toBe(migrations.length - 1);
   });
 
   it("no usa CASCADE ni elimina datos o estructuras existentes", () => {

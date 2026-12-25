@@ -1,6 +1,13 @@
-const ZONA_HORARIA_CLUB = "America/Argentina/Buenos_Aires";
+export const ZONA_HORARIA_CLUB = "America/Argentina/Buenos_Aires";
 
 const formatoFecha = new Intl.DateTimeFormat("es-AR", {
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  timeZone: ZONA_HORARIA_CLUB,
+});
+
+const formatoFechaClub = new Intl.DateTimeFormat("en-US", {
   day: "2-digit",
   month: "2-digit",
   year: "numeric",
@@ -36,6 +43,23 @@ export function formatearFecha(valor: string | null | undefined): string {
   if (Number.isNaN(fecha.getTime())) return valor;
 
   return formatoFecha.format(fecha);
+}
+
+/**
+ * Fecha calendario actual en la zona horaria del club (`YYYY-MM-DD`).
+ * Se usa para validar fechas de pago antes de enviarlas a la base.
+ */
+export function fechaActualClubISO(ahora: Date = new Date()): string {
+  const partes = formatoFechaClub.formatToParts(ahora);
+  const anio = partes.find((parte) => parte.type === "year")?.value;
+  const mes = partes.find((parte) => parte.type === "month")?.value;
+  const dia = partes.find((parte) => parte.type === "day")?.value;
+
+  if (!anio || !mes || !dia) {
+    throw new Error("No se pudo determinar la fecha actual del club.");
+  }
+
+  return `${anio}-${mes}-${dia}`;
 }
 
 export function formatearFechaHora(valor: string | null | undefined): string {
