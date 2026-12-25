@@ -21,6 +21,21 @@ export default async function ResetPasswordPage({ searchParams }: ResetPasswordP
   const sesion = await getSesionVerificada(supabase);
   const esSesionDeRecuperacion = sesion.estado === "recuperacion";
   const isAdmin = acceso === "admin";
+
+  // Defensa de UI: una sesión de recuperación nativa de una cuenta
+  // administrativa no debe mostrar el formulario nativo. La acción del servidor
+  // sigue siendo la barrera principal.
+  const rolSesion =
+    sesion.estado === "recuperacion"
+      ? (sesion.appMetadata.role as string | undefined)
+      : undefined;
+  const esSesionRecuperacionAdmin =
+    esSesionDeRecuperacion &&
+    typeof rolSesion === "string" &&
+    (rolSesion === "admin_general" ||
+      rolSesion === "admin_socios" ||
+      rolSesion === "admin_contenido");
+
   const loginHref = isAdmin ? "/admin/login" : "/login";
   const recoveryHref = isAdmin ? "/recuperar-contrasena?acceso=admin" : "/recuperar-contrasena";
 
@@ -32,14 +47,14 @@ export default async function ResetPasswordPage({ searchParams }: ResetPasswordP
       <AuthCard
         title="Establecer nueva contraseña"
         description={
-          esSesionDeRecuperacion
+          esSesionDeRecuperacion && !esSesionRecuperacionAdmin
             ? "Ingresá y confirmá tu nueva contraseña para completar la recuperación."
             : "El enlace de recuperación debe estar activo para establecer una contraseña nueva."
         }
         footer={<TextLink href={loginHref}>Volver a iniciar sesión</TextLink>}
       >
         <div className="space-y-5">
-          {esSesionDeRecuperacion ? (
+          {esSesionDeRecuperacion && !esSesionRecuperacionAdmin ? (
             <>
               {error === "recuperacion" ? (
                 <Alert variant="error" title="Enlace inválido">

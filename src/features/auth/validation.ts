@@ -72,7 +72,7 @@ export type ReenvioConfirmacionFieldErrors = Partial<
   Record<ReenvioConfirmacionField, string>
 >;
 
-const nuevaPasswordSchema = z
+export const nuevaPasswordSchema = z
   .string()
   .min(1, "Ingresá una contraseña nueva.")
   .pipe(passwordSchema);

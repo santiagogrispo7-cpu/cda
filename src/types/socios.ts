@@ -1,8 +1,32 @@
 import { z } from "zod";
 
-export const estadoSolicitudSchema = z.enum(["pendiente", "aprobada", "rechazada", "expirada"]);
+export const ESTADOS_SOLICITUD = ["pendiente", "aprobada", "rechazada", "expirada"] as const;
+
+export const estadoSolicitudSchema = z.enum(ESTADOS_SOLICITUD);
 
 export type EstadoSolicitud = z.infer<typeof estadoSolicitudSchema>;
+
+export const ESTADOS_MEMBRESIA = ["activa", "inactiva", "baja"] as const;
+
+export const estadoMembresiaSchema = z.enum(ESTADOS_MEMBRESIA);
+
+export type EstadoMembresia = z.infer<typeof estadoMembresiaSchema>;
+
+export const actorTipoMembresiaSchema = z.enum(["admin", "sistema"]);
+
+export type ActorTipoMembresia = z.infer<typeof actorTipoMembresiaSchema>;
+
+export const socioMembresiaEventoSchema = z.object({
+  id: z.union([z.number().int().positive(), z.string()]),
+  estado_anterior: estadoMembresiaSchema.nullable(),
+  estado_nuevo: estadoMembresiaSchema,
+  actor_user_id: z.string().nullable(),
+  actor_tipo: actorTipoMembresiaSchema,
+  motivo: z.string().max(300).nullable(),
+  creado_en: z.string(),
+});
+
+export type SocioMembresiaEvento = z.infer<typeof socioMembresiaEventoSchema>;
 
 export const tipoEventoSocioSchema = z.enum([
   "creada",

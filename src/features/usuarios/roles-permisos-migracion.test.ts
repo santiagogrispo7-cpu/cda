@@ -7,6 +7,8 @@ const MIGRATIONS_DIR = path.resolve(process.cwd(), "supabase", "migrations");
 const ROLES_MIGRATION = "20261223100000_roles_permisos_rls.sql";
 const ROLES_FIX_MIGRATION = "20261223110000_privilegios_service_role.sql";
 const ENDURECIMIENTO_MIGRATION = "20261223120000_endurecimiento_auth_solicitudes.sql";
+const RECUPERACION_ADMIN_MIGRATION = "20261224090000_recuperacion_admin.sql";
+const MEMBRESIA_MIGRATION = "20261225090000_estado_membresia.sql";
 const RESERVA_MIGRATION = "20261223090100_reserva_temporal_dni.sql";
 
 function readMigration(name: string): string {
@@ -63,19 +65,23 @@ const HELPERS = [
 const ADMIN_RPCS = ["aprobar_solicitud", "rechazar_solicitud", "reabrir_solicitud_admin"] as const;
 
 describe("migración D: orden y alcance", () => {
-  it("se ordena después de las migraciones previas y la corrección E va después de D y antes de F", () => {
+  it("se ordena después de las migraciones previas, con G después de F y H después de G", () => {
     const migrations = readdirSync(MIGRATIONS_DIR)
       .filter((name) => name.endsWith(".sql"))
       .sort();
     const rolesIndex = migrations.indexOf(ROLES_MIGRATION);
     const fixIndex = migrations.indexOf(ROLES_FIX_MIGRATION);
     const endurecimientoIndex = migrations.indexOf(ENDURECIMIENTO_MIGRATION);
+    const recuperacionAdminIndex = migrations.indexOf(RECUPERACION_ADMIN_MIGRATION);
+    const membresiaIndex = migrations.indexOf(MEMBRESIA_MIGRATION);
     const reservaIndex = migrations.indexOf(RESERVA_MIGRATION);
 
     expect(rolesIndex).toBeGreaterThan(reservaIndex);
     expect(fixIndex).toBeGreaterThan(rolesIndex);
     expect(endurecimientoIndex).toBeGreaterThan(fixIndex);
-    expect(endurecimientoIndex).toBe(migrations.length - 1);
+    expect(recuperacionAdminIndex).toBeGreaterThan(endurecimientoIndex);
+    expect(membresiaIndex).toBeGreaterThan(recuperacionAdminIndex);
+    expect(membresiaIndex).toBe(migrations.length - 1);
   });
 
   it("solo crea o reemplaza los helpers y las tres RPC administrativas", () => {

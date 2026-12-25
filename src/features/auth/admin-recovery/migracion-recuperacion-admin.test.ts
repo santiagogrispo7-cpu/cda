@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 const MIGRATIONS_DIR = path.resolve(process.cwd(), "supabase", "migrations");
 const MIGRATION = "20261224090000_recuperacion_admin.sql";
 const ANTERIOR = "20261223120000_endurecimiento_auth_solicitudes.sql";
+const POSTERIOR = "20261225090000_estado_membresia.sql";
 
 function normalize(sql: string): string {
   return sql.replace(/--.*$/gm, "").replace(/\s+/g, " ").trim().toLowerCase();
@@ -91,13 +92,14 @@ const RPCS = [
 ] as const;
 
 describe("migración G: orden y alcance", () => {
-  it("es la última migración y se aplica después de la migración F", () => {
+  it("se aplica después de la migración F y antes de la migración H de membresía", () => {
     const migrations = readdirSync(MIGRATIONS_DIR)
       .filter((name) => name.endsWith(".sql"))
       .sort();
 
-    expect(migrations.indexOf(MIGRATION)).toBe(migrations.length - 1);
     expect(migrations.indexOf(MIGRATION)).toBeGreaterThan(migrations.indexOf(ANTERIOR));
+    expect(migrations.indexOf(MIGRATION)).toBeLessThan(migrations.indexOf(POSTERIOR));
+    expect(migrations.indexOf(POSTERIOR)).toBe(migrations.length - 1);
   });
 
   it("no ejecuta DDL destructivo ni modifica usuarios o datos existentes", () => {

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -26,10 +26,24 @@ function mockAdmin(
     resultData?: unknown;
     claims?: unknown;
     claimsError?: unknown;
+    bloqueoData?: unknown;
+    bloqueoError?: unknown;
+    bloqueoRejects?: boolean;
   } = {},
 ) {
   const role = options.role === undefined ? "admin_general" : options.role;
   const rpc = vi.fn().mockImplementation(async (name: string) => {
+    if (name === "acceso_administrativo_bloqueado") {
+      if (options.bloqueoRejects) throw new Error("fallo con token secreto");
+      if (options.bloqueoError !== undefined) {
+        return { data: null, error: options.bloqueoError };
+      }
+      return {
+        data: options.bloqueoData === undefined ? false : options.bloqueoData,
+        error: null,
+      };
+    }
+
     if (options.rpcError) return { data: null, error: options.rpcError };
     if (options.resultData !== undefined) return { data: options.resultData, error: null };
     if (name === "aprobar_solicitud") return { data: "aprobada", error: null };
@@ -67,9 +81,16 @@ function makeFormData(fields: Record<string, string>) {
 }
 
 describe("acciones de solicitudes de socios", () => {
+  let consoleErrorSpy: ReturnType<typeof vi.spyOn>;
+
   beforeEach(() => {
     createClientMock.mockReset();
     revalidatePathMock.mockReset();
+    consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    consoleErrorSpy.mockRestore();
   });
 
   it.each(["admin_contenido", "socio", "admin", "contadora", "secretaria", "desconocido"])(
@@ -110,6 +131,80 @@ describe("acciones de solicitudes de socios", () => {
 
     expect(result).toEqual({ ok: false, message: "No autorizado." });
     expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("rechaza aprobar, rechazar y reabrir si el acceso administrativo está bloqueado", async () => {
+    const { rpc } = mockAdmin({ bloqueoData: true });
+    const aprobarForm = new FormData();
+    aprobarForm.set("socioId", SOCIO_ID);
+    const rechazarForm = new FormData();
+    rechazarForm.set("socioId", SOCIO_ID);
+    rechazarForm.set("motivo", "no corresponde");
+    const reabrirForm = makeFormData({
+      socioId: SOCIO_ID,
+      motivo: "documentación completa",
+    });
+
+    await expect(aprobarSolicitudAction(null, aprobarForm)).resolves.toEqual({
+      ok: false,
+      message: "No autorizado.",
+    });
+    await expect(rechazarSolicitudAction(null, rechazarForm)).resolves.toEqual({
+      ok: false,
+      message: "No autorizado.",
+    });
+    await expect(reabrirSolicitudAction(null, reabrirForm)).resolves.toEqual({
+      ok: false,
+      message: "No autorizado.",
+    });
+
+    expect(rpc).toHaveBeenCalledTimes(3);
+    expect(rpc.mock.calls.every(([name]) => name === "acceso_administrativo_bloqueado")).toBe(
+      true,
+    );
+    expect(revalidatePathMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "un error de la RPC de bloqueo",
+      { bloqueoError: { message: "token secreto", status: 500, code: "unexpected" } },
+    ],
+    ["una respuesta no booleana", { bloqueoData: null }],
+    ["una respuesta de texto", { bloqueoData: "false" }],
+    ["una excepción de la RPC de bloqueo", { bloqueoRejects: true }],
+  ])("rechaza las acciones ante %s sin ejecutar RPC administrativas", async (_caso, options) => {
+    const { rpc } = mockAdmin(options);
+    const aprobarForm = new FormData();
+    aprobarForm.set("socioId", SOCIO_ID);
+    const rechazarForm = new FormData();
+    rechazarForm.set("socioId", SOCIO_ID);
+    rechazarForm.set("motivo", "no corresponde");
+    const reabrirForm = makeFormData({
+      socioId: SOCIO_ID,
+      motivo: "documentación completa",
+    });
+
+    await expect(aprobarSolicitudAction(null, aprobarForm)).resolves.toEqual({
+      ok: false,
+      message: "No autorizado.",
+    });
+    await expect(rechazarSolicitudAction(null, rechazarForm)).resolves.toEqual({
+      ok: false,
+      message: "No autorizado.",
+    });
+    await expect(reabrirSolicitudAction(null, reabrirForm)).resolves.toEqual({
+      ok: false,
+      message: "No autorizado.",
+    });
+
+    expect(rpc).toHaveBeenCalledTimes(3);
+    expect(rpc.mock.calls.every(([name]) => name === "acceso_administrativo_bloqueado")).toBe(
+      true,
+    );
+    expect(revalidatePathMock).not.toHaveBeenCalled();
+    expect(consoleErrorSpy).toHaveBeenCalled();
+    expect(JSON.stringify(consoleErrorSpy.mock.calls)).not.toContain("token secreto");
   });
 
   it("rechaza cuando getClaims devuelve un error", async () => {
@@ -216,12 +311,18 @@ describe("acciones de solicitudes de socios", () => {
         p_socio_id: SOCIO_ID,
         p_motivo: "documentación completa",
       });
-      expect(revalidatePathMock).toHaveBeenCalledTimes(3);
-      expect(revalidatePathMock).toHaveBeenCalledWith("/admin/solicitudes");
+      expect(revalidatePathMock).toHaveBeenCalledTimes(5);
+      expect(revalidatePathMock.mock.calls).toEqual([
+        ["/admin/solicitudes"],
+        ["/admin/socios"],
+        [`/admin/socios/${SOCIO_ID}`],
+        ["/admin/solicitudes"],
+        ["/admin/solicitudes"],
+      ]);
     },
   );
 
-  it("aprueba mediante la RPC cuando el usuario es administrador", async () => {
+  it("aprueba mediante la RPC y revalida solicitudes, listado y ficha del socio", async () => {
     const { rpc } = mockAdmin();
     const formData = new FormData();
     formData.set("socioId", SOCIO_ID);
@@ -230,7 +331,10 @@ describe("acciones de solicitudes de socios", () => {
 
     expect(result).toEqual({ ok: true, message: "Solicitud aprobada." });
     expect(rpc).toHaveBeenCalledWith("aprobar_solicitud", { p_socio_id: SOCIO_ID });
-    expect(revalidatePathMock).toHaveBeenCalledWith("/admin/solicitudes");
+    expect(revalidatePathMock).toHaveBeenCalledTimes(3);
+    expect(revalidatePathMock).toHaveBeenNthCalledWith(1, "/admin/solicitudes");
+    expect(revalidatePathMock).toHaveBeenNthCalledWith(2, "/admin/socios");
+    expect(revalidatePathMock).toHaveBeenNthCalledWith(3, `/admin/socios/${SOCIO_ID}`);
   });
 
   it("valida el identificador antes de llamar a Supabase", async () => {
@@ -498,6 +602,7 @@ describe("resultados tipados de aprobación y rechazo", () => {
         message:
           "La solicitud estaba vencida y quedó marcada como expirada. Recargá la lista para revisar su estado.",
       });
+      expect(revalidatePathMock).toHaveBeenCalledTimes(1);
       expect(revalidatePathMock).toHaveBeenCalledWith("/admin/solicitudes");
     },
   );

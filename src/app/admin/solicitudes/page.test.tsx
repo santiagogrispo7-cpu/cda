@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createClient } from "@/lib/supabase/server";
 import AdminSolicitudesPage from "./page";
 
@@ -72,6 +72,9 @@ function mockSesion(
     rpcError?: unknown;
     queryError?: unknown;
     data?: unknown;
+    bloqueoData?: unknown;
+    bloqueoError?: unknown;
+    bloqueoRejects?: boolean;
   } = {},
 ) {
   const role = options.role === undefined ? "admin_general" : options.role;
@@ -92,7 +95,20 @@ function mockSesion(
             error: null,
           },
   );
-  const rpc = vi.fn().mockResolvedValue({ data: null, error: options.rpcError ?? null });
+  const rpc = vi.fn().mockImplementation(async (name: string) => {
+    if (name === "acceso_administrativo_bloqueado") {
+      if (options.bloqueoRejects) throw new Error("fallo con token secreto");
+      if (options.bloqueoError !== undefined) {
+        return { data: null, error: options.bloqueoError };
+      }
+      return {
+        data: options.bloqueoData === undefined ? false : options.bloqueoData,
+        error: null,
+      };
+    }
+
+    return { data: null, error: options.rpcError ?? null };
+  });
 
   const order = vi.fn().mockResolvedValue({
     data: options.queryError ? null : (options.data ?? [SOLICITUD_PENDIENTE]),
@@ -107,8 +123,15 @@ function mockSesion(
 }
 
 describe("AdminSolicitudesPage", () => {
+  let consoleErrorSpy: ReturnType<typeof vi.spyOn>;
+
   beforeEach(() => {
     createClientMock.mockReset();
+    consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    consoleErrorSpy.mockRestore();
   });
 
   it.each(["admin_general", "admin_socios"])(
@@ -131,7 +154,8 @@ describe("AdminSolicitudesPage", () => {
       expect(screen.getByTestId("acciones-socio-1")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Cerrar sesión" })).toBeInTheDocument();
       expect(screen.getByDisplayValue("admin")).toHaveAttribute("name", "destino");
-      expect(rpc).toHaveBeenCalledWith("materializar_reservas_vencidas");
+      expect(rpc).toHaveBeenNthCalledWith(1, "acceso_administrativo_bloqueado");
+      expect(rpc).toHaveBeenNthCalledWith(2, "materializar_reservas_vencidas");
       expect(rpc.mock.invocationCallOrder[0]).toBeLessThan(from.mock.invocationCallOrder[0] ?? 0);
       expect(from).toHaveBeenCalledWith("socios");
       expect(select).toHaveBeenCalledWith(
@@ -229,6 +253,37 @@ describe("AdminSolicitudesPage", () => {
     expect(rpc).not.toHaveBeenCalled();
     expect(from).not.toHaveBeenCalled();
   });
+
+  it("redirige al login sin materializar ni consultar si el acceso administrativo está bloqueado", async () => {
+    const { rpc, from } = mockSesion({ bloqueoData: true });
+
+    await expect(AdminSolicitudesPage()).rejects.toThrow("REDIRECT:/admin/login");
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith("acceso_administrativo_bloqueado");
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "un error de la RPC de bloqueo",
+      { bloqueoError: { message: "token secreto", status: 500, code: "unexpected" } },
+    ],
+    ["una respuesta no booleana", { bloqueoData: null }],
+    ["una respuesta de texto", { bloqueoData: "false" }],
+    ["una excepción de la RPC de bloqueo", { bloqueoRejects: true }],
+  ])(
+    "redirige al login sin materializar ni consultar ante %s de la consulta de bloqueo",
+    async (_caso, options) => {
+      const { rpc, from } = mockSesion(options);
+
+      await expect(AdminSolicitudesPage()).rejects.toThrow("REDIRECT:/admin/login");
+      expect(rpc).toHaveBeenCalledTimes(1);
+      expect(rpc).toHaveBeenCalledWith("acceso_administrativo_bloqueado");
+      expect(from).not.toHaveBeenCalled();
+      expect(consoleErrorSpy).toHaveBeenCalled();
+      expect(JSON.stringify(consoleErrorSpy.mock.calls)).not.toContain("token secreto");
+    },
+  );
 
   it("muestra el estado de error si falla la materialización sin consultar solicitudes", async () => {
     const { from } = mockSesion({ rpcError: { message: "error de base" } });

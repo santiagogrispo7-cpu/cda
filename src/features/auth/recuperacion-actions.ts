@@ -4,6 +4,11 @@ import { obtenerRolPersonalDeAppMetadata } from "@/lib/auth/roles";
 import { getSesionVerificada } from "@/lib/auth/session-security";
 import { createClient } from "@/lib/supabase/server";
 import { esErrorRateLimit, logAuthError, type AuthErrorLike } from "./auth-errors";
+import { MENSAJE_ERROR_RECUPERACION_ADMIN } from "./admin-recovery/messages";
+import {
+  solicitarRecuperacionAdminServidor,
+  esEmailAdministrativoServidor,
+} from "./admin-recovery/server";
 import { buildRecoveryCallbackUrl, getRecoveryNextPath } from "./recovery-paths";
 import { getSiteOrigin } from "./site-origin";
 import {
@@ -36,6 +41,12 @@ const MENSAJE_ENLACE_INVALIDO =
 const MENSAJE_CONTRASENA_ACTUALIZADA =
   "Tu contraseña se actualizó correctamente. Volvé a iniciar sesión con la nueva contraseña.";
 const MENSAJE_RATE_LIMIT = "Demasiados intentos. Esperá unos minutos y volvé a intentar.";
+
+const ROLES_ADMINISTRATIVOS = new Set([
+  "admin_general",
+  "admin_socios",
+  "admin_contenido",
+]);
 
 function getRecoveryErrorMessage(error: AuthErrorLike): string {
   if (esErrorRateLimit(error)) {
@@ -153,6 +164,47 @@ export async function solicitarRecuperacion(
     return { ok: false, message: MENSAJE_ERROR_RECUPERACION };
   }
 
+  // El personal administrativo usa un flujo propio con token de un solo uso,
+  // bloqueo persistente y envío de correo por un proveedor configurado en el
+  // servidor. No crea una sesión de recuperación nativa de Supabase Auth.
+  if (parsedAcceso.data === "admin") {
+    try {
+      return await solicitarRecuperacionAdminServidor(parsed.data.email);
+    } catch {
+      console.error("Error inesperado en la recuperación administrativa.");
+      return { ok: false, message: MENSAJE_ERROR_RECUPERACION_ADMIN };
+    }
+  }
+
+  // Para el flujo de socio, verificar server-side si el correo pertenece a una
+  // cuenta administrativa antes de usar resetPasswordForEmail. Si es admin,
+  // derivar al flujo propio. Si la verificación falla, denegar de forma segura
+  // sin enviar el correo nativo.
+  const verificacion = await esEmailAdministrativoServidor(parsed.data.email);
+
+  if (!verificacion.ok) {
+    console.error(
+      "No se pudo verificar si el correo es administrativo antes de la recuperación nativa.",
+      {
+        tipo: verificacion.error.tipo,
+        codigo:
+          verificacion.error.tipo !== "respuesta_invalida"
+            ? verificacion.error.codigo
+            : undefined,
+      },
+    );
+    return { ok: false, message: MENSAJE_ERROR_RECUPERACION };
+  }
+
+  if (verificacion.data === true) {
+    try {
+      return await solicitarRecuperacionAdminServidor(parsed.data.email);
+    } catch {
+      console.error("Error inesperado en la recuperación administrativa.");
+      return { ok: false, message: MENSAJE_ERROR_RECUPERACION_ADMIN };
+    }
+  }
+
   const supabase = await createClient();
   const origin = await getSiteOrigin();
   const nextPath = getRecoveryNextPath(parsedAcceso.data);
@@ -185,6 +237,20 @@ export async function restablecerContrasena(
   // Solo una sesión de recuperación puede cambiar la contraseña: una sesión
   // normal, inválida o ausente no debe usar este flujo.
   if (sesion.estado !== "recuperacion") {
+    return { ok: false, message: MENSAJE_ENLACE_INVALIDO };
+  }
+
+  // Bloquear el bypass nativo: una sesión de recuperación de una cuenta
+  // administrativa no puede cambiar la contraseña por este flujo. Se verifica
+  // el rol actual vía auth.getUser() con fallo cerrado antes de updateUser.
+  const { data: usuario, error: usuarioError } = await supabase.auth.getUser();
+
+  if (usuarioError || !usuario?.user) {
+    return { ok: false, message: MENSAJE_ENLACE_INVALIDO };
+  }
+
+  const rol = usuario.user.app_metadata?.role;
+  if (typeof rol === "string" && ROLES_ADMINISTRATIVOS.has(rol)) {
     return { ok: false, message: MENSAJE_ENLACE_INVALIDO };
   }
 

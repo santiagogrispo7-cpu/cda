@@ -27,6 +27,8 @@ const MENSAJE_ERROR_GENERAL =
   "No pudimos iniciar sesión. Intentá nuevamente en unos minutos.";
 const MENSAJE_SIN_PERMISO_ADMIN =
   "Esta cuenta no tiene permiso para acceder al panel administrativo.";
+const MENSAJE_ACCESO_ADMIN_BLOQUEADO =
+  "El acceso administrativo está bloqueado porque hay una recuperación de contraseña en curso. Completá el restablecimiento con el enlace enviado o solicitá uno nuevo.";
 const MENSAJE_SIN_SOLICITUD =
   "Esta cuenta no tiene una solicitud de socio asociada. Si sos parte del personal del club, ingresá por el acceso administrativo.";
 
@@ -55,6 +57,9 @@ function mockSupabase(
     rowError?: unknown;
     skipRow?: boolean;
     signOutError?: AuthErrorMock | null;
+    bloqueoData?: unknown;
+    bloqueoError?: unknown;
+    bloqueoRejects?: boolean;
   } = {},
 ) {
   const user =
@@ -88,13 +93,32 @@ function mockSupabase(
   const eq = vi.fn().mockReturnValue({ maybeSingle });
   const select = vi.fn().mockReturnValue({ eq });
   const from = vi.fn().mockReturnValue({ select });
+  const rpc = vi.fn().mockImplementation(async (name: string) => {
+    if (name !== "acceso_administrativo_bloqueado") {
+      return { data: null, error: null };
+    }
+
+    if (options.bloqueoRejects) {
+      throw new Error("fallo con token secreto");
+    }
+
+    if (options.bloqueoError !== undefined) {
+      return { data: null, error: options.bloqueoError };
+    }
+
+    return {
+      data: options.bloqueoData === undefined ? false : options.bloqueoData,
+      error: null,
+    };
+  });
 
   createClientMock.mockResolvedValue({
     auth: { signInWithPassword, signOut, getClaims },
     from,
+    rpc,
   } as never);
 
-  return { signInWithPassword, signOut, getClaims, from, select, eq, maybeSingle };
+  return { signInWithPassword, signOut, getClaims, from, select, eq, maybeSingle, rpc };
 }
 
 describe("iniciarSesion", () => {
@@ -228,20 +252,21 @@ describe("iniciarSesion", () => {
   it.each(["admin_general", "admin_socios"] as const)(
     "permite el acceso administrativo con rol %s",
     async (role) => {
-      const { from, signOut } = mockSupabase({
+      const { from, signOut, rpc } = mockSupabase({
         user: { id: "admin-1", app_metadata: { role } },
       });
 
       const result = await iniciarSesion(VALID_INPUT, "admin");
 
       expect(result).toEqual({ ok: true, redirectTo: "/admin/solicitudes" });
+      expect(rpc).toHaveBeenCalledWith("acceso_administrativo_bloqueado");
       expect(from).not.toHaveBeenCalled();
       expect(signOut).not.toHaveBeenCalled();
     },
   );
 
   it("informa que contenido no tiene sección disponible sin cerrar la sesión", async () => {
-    const { from, signOut } = mockSupabase({
+    const { from, signOut, rpc } = mockSupabase({
       user: { id: "contenido-1", app_metadata: { role: "admin_contenido" } },
     });
 
@@ -253,6 +278,7 @@ describe("iniciarSesion", () => {
       expect(result.message).toMatch(/administración de contenido/i);
       expect(result.message).toMatch(/todavía no está disponible/i);
     }
+    expect(rpc).toHaveBeenCalledWith("acceso_administrativo_bloqueado");
     expect(from).not.toHaveBeenCalled();
     expect(signOut).not.toHaveBeenCalled();
   });
@@ -260,28 +286,71 @@ describe("iniciarSesion", () => {
   it.each(["socio", "admin", "contadora", "secretaria", "desconocido"])(
     "rechaza el acceso administrativo y cierra la sesión local para el rol %s",
     async (role) => {
-      const { from, signOut } = mockSupabase({
+      const { from, signOut, rpc } = mockSupabase({
         user: { id: "user-1", app_metadata: { role } },
       });
 
       const result = await iniciarSesion(VALID_INPUT, "admin");
 
       expect(result).toEqual({ ok: false, message: MENSAJE_SIN_PERMISO_ADMIN });
+      expect(rpc).not.toHaveBeenCalled();
       expect(from).not.toHaveBeenCalled();
       expect(signOut).toHaveBeenCalledWith({ scope: "local" });
     },
   );
 
   it("rechaza el acceso administrativo si falta el rol en app_metadata", async () => {
-    const { signOut } = mockSupabase({
+    const { signOut, rpc } = mockSupabase({
       user: { id: "user-1", app_metadata: {} },
     });
 
     const result = await iniciarSesion(VALID_INPUT, "admin");
 
     expect(result).toEqual({ ok: false, message: MENSAJE_SIN_PERMISO_ADMIN });
+    expect(rpc).not.toHaveBeenCalled();
     expect(signOut).toHaveBeenCalledWith({ scope: "local" });
   });
+
+  it("rechaza el acceso administrativo bloqueado y cierra la sesión local", async () => {
+    const { from, signOut, rpc } = mockSupabase({
+      user: { id: "admin-1", app_metadata: { role: "admin_general" } },
+      bloqueoData: true,
+    });
+
+    const result = await iniciarSesion(VALID_INPUT, "admin");
+
+    expect(result).toEqual({ ok: false, message: MENSAJE_ACCESO_ADMIN_BLOQUEADO });
+    expect(rpc).toHaveBeenCalledWith("acceso_administrativo_bloqueado");
+    expect(from).not.toHaveBeenCalled();
+    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
+  });
+
+  it.each([
+    [
+      "un error de la RPC de bloqueo",
+      { bloqueoError: { status: 500, code: "unexpected", message: "token secreto" } },
+    ],
+    ["una respuesta no booleana", { bloqueoData: null }],
+    ["una respuesta de texto", { bloqueoData: "false" }],
+    ["una excepción de la RPC de bloqueo", { bloqueoRejects: true }],
+  ])(
+    "deniega el acceso administrativo ante %s y cierra la sesión local",
+    async (_caso, options) => {
+      const { from, signOut, rpc } = mockSupabase({
+        user: { id: "admin-1", app_metadata: { role: "admin_general" } },
+        ...options,
+      });
+
+      const result = await iniciarSesion(VALID_INPUT, "admin");
+
+      expect(result).toEqual({ ok: false, message: MENSAJE_ERROR_GENERAL });
+      expect(rpc).toHaveBeenCalledWith("acceso_administrativo_bloqueado");
+      expect(from).not.toHaveBeenCalled();
+      expect(signOut).toHaveBeenCalledWith({ scope: "local" });
+      expect(consoleErrorSpy).toHaveBeenCalled();
+      expect(JSON.stringify(consoleErrorSpy.mock.calls)).not.toContain("token secreto");
+    },
+  );
 
   it("no consulta socios si el socio se autentica pero Supabase no devuelve usuario", async () => {
     const { from, signOut } = mockSupabase({ user: null });
@@ -332,7 +401,7 @@ describe("iniciarSesion", () => {
   );
 
   it("deniega el acceso administrativo si la sesión verificada es de recuperación", async () => {
-    const { from, signOut } = mockSupabase({
+    const { from, signOut, rpc } = mockSupabase({
       claims: {
         sub: "admin-1",
         amr: [{ method: "recovery" }],
@@ -343,8 +412,24 @@ describe("iniciarSesion", () => {
     const result = await iniciarSesion(VALID_INPUT, "admin");
 
     expect(result).toEqual({ ok: false, message: MENSAJE_ERROR_GENERAL });
+    expect(rpc).not.toHaveBeenCalled();
     expect(from).not.toHaveBeenCalled();
     expect(signOut).toHaveBeenCalledWith({ scope: "local" });
+  });
+
+  it("deniega el acceso administrativo si getClaims devuelve error sin consultar el bloqueo", async () => {
+    const { from, signOut, rpc } = mockSupabase({
+      user: { id: "admin-1", app_metadata: { role: "admin_general" } },
+      claimsError: { status: 500, code: "unexpected", message: "token secreto" },
+    });
+
+    const result = await iniciarSesion(VALID_INPUT, "admin");
+
+    expect(result).toEqual({ ok: false, message: MENSAJE_ERROR_GENERAL });
+    expect(rpc).not.toHaveBeenCalled();
+    expect(from).not.toHaveBeenCalled();
+    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
+    expect(JSON.stringify(consoleErrorSpy.mock.calls)).not.toContain("token secreto");
   });
 
   it("deniega el acceso si getClaims devuelve un error", async () => {

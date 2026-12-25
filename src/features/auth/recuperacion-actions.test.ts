@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createClient } from "@/lib/supabase/server";
 import {
+  esEmailAdministrativoServidor,
+  solicitarRecuperacionAdminServidor,
+} from "./admin-recovery/server";
+import {
   restablecerContrasena,
   solicitarRecuperacion,
 } from "./recuperacion-actions";
@@ -15,7 +19,18 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(),
 }));
 
+vi.mock("./admin-recovery/server", () => ({
+  solicitarRecuperacionAdminServidor: vi.fn(),
+  esEmailAdministrativoServidor: vi.fn(),
+}));
+
 const createClientMock = vi.mocked(createClient);
+const solicitarRecuperacionAdminServidorMock = vi.mocked(
+  solicitarRecuperacionAdminServidor,
+);
+const esEmailAdministrativoServidorMock = vi.mocked(
+  esEmailAdministrativoServidor,
+);
 
 type AuthErrorMock = {
   message?: string;
@@ -51,6 +66,8 @@ function mockSupabase(
     signOutLocalError?: AuthErrorMock | null;
     signOutGlobalRejects?: boolean;
     signOutLocalRejects?: boolean;
+    getUserData?: { data: { user: unknown } | null; error: unknown } | null;
+    getUserError?: unknown;
   } = {},
 ) {
   const resetPasswordForEmail = vi.fn().mockResolvedValue({
@@ -86,12 +103,33 @@ function mockSupabase(
     }
     return { error: options.signOutLocalError ?? null };
   });
+  const getUser = vi.fn().mockResolvedValue(
+    options.getUserError
+      ? { data: null, error: options.getUserError }
+      : options.getUserData !== undefined
+        ? options.getUserData
+        : {
+            data: {
+              user: {
+                id: "user-1",
+                app_metadata: {},
+              },
+            },
+            error: null,
+          },
+  );
 
   createClientMock.mockResolvedValue({
-    auth: { resetPasswordForEmail, updateUser, getClaims, signOut },
+    auth: {
+      resetPasswordForEmail,
+      updateUser,
+      getClaims,
+      signOut,
+      getUser,
+    },
   } as never);
 
-  return { resetPasswordForEmail, updateUser, getClaims, signOut };
+  return { resetPasswordForEmail, updateUser, getClaims, signOut, getUser };
 }
 
 function getRedirectTo(call: unknown[] | undefined): string | undefined {
@@ -104,6 +142,8 @@ describe("solicitarRecuperacion", () => {
 
   beforeEach(() => {
     createClientMock.mockReset();
+    solicitarRecuperacionAdminServidorMock.mockReset();
+    esEmailAdministrativoServidorMock.mockReset();
     headersMock.mockReset();
     headersMock.mockResolvedValue(new Headers({ origin: "http://localhost:3000" }));
     vi.stubEnv("NEXT_PUBLIC_SITE_URL", "");
@@ -137,6 +177,7 @@ describe("solicitarRecuperacion", () => {
   });
 
   it("envía la recuperación de socio con callback al restablecimiento", async () => {
+    esEmailAdministrativoServidorMock.mockResolvedValue({ ok: true, data: false });
     const { resetPasswordForEmail } = mockSupabase();
 
     const result = await solicitarRecuperacion(
@@ -149,6 +190,7 @@ describe("solicitarRecuperacion", () => {
       message:
         "Si existe una cuenta con ese correo, vas a recibir un enlace para restablecer tu contraseña.",
     });
+    expect(esEmailAdministrativoServidorMock).toHaveBeenCalledWith("socio@club.org");
     const call = resetPasswordForEmail.mock.calls[0];
     expect(call?.[0]).toBe("socio@club.org");
     const redirectTo = getRedirectTo(call);
@@ -159,19 +201,104 @@ describe("solicitarRecuperacion", () => {
     expect(url.searchParams.get("next")).toBe("/restablecer-contrasena");
   });
 
-  it("conserva el contexto administrativo en el callback de recuperación", async () => {
-    const { resetPasswordForEmail } = mockSupabase();
+  it("deriva al flujo administrativo si el correo de socio es de una cuenta admin", async () => {
+    esEmailAdministrativoServidorMock.mockResolvedValue({ ok: true, data: true });
+    solicitarRecuperacionAdminServidorMock.mockResolvedValue({
+      ok: true,
+      message:
+        "Si existe una cuenta con ese correo, vas a recibir un enlace para restablecer tu contraseña.",
+    });
+
+    const result = await solicitarRecuperacion({ email: "admin@club.org" }, "socio");
+
+    expect(result).toEqual({
+      ok: true,
+      message:
+        "Si existe una cuenta con ese correo, vas a recibir un enlace para restablecer tu contraseña.",
+    });
+    expect(esEmailAdministrativoServidorMock).toHaveBeenCalledWith("admin@club.org");
+    expect(solicitarRecuperacionAdminServidorMock).toHaveBeenCalledWith("admin@club.org");
+    expect(createClientMock).not.toHaveBeenCalled();
+  });
+
+  it("deniega de forma segura si la verificación de correo admin falla", async () => {
+    esEmailAdministrativoServidorMock.mockResolvedValue({
+      ok: false,
+      error: { tipo: "db", codigo: "42501" },
+    });
+
+    const result = await solicitarRecuperacion({ email: "admin@club.org" }, "socio");
+
+    expect(result).toEqual({
+      ok: false,
+      message: "No pudimos enviar el correo de recuperación. Intentá nuevamente en unos minutos.",
+    });
+    expect(esEmailAdministrativoServidorMock).toHaveBeenCalledWith("admin@club.org");
+    expect(createClientMock).not.toHaveBeenCalled();
+    expect(solicitarRecuperacionAdminServidorMock).not.toHaveBeenCalled();
+  });
+
+  it("delega la recuperación administrativa al flujo propio sin usar el correo nativo de Supabase", async () => {
+    esEmailAdministrativoServidorMock.mockResolvedValue({ ok: true, data: false });
+    solicitarRecuperacionAdminServidorMock.mockResolvedValue({
+      ok: true,
+      message:
+        "Si existe una cuenta con ese correo, vas a recibir un enlace para restablecer tu contraseña.",
+    });
+
+    const result = await solicitarRecuperacion({ email: "  admin@club.org  " }, "admin");
+
+    expect(result).toEqual({
+      ok: true,
+      message:
+        "Si existe una cuenta con ese correo, vas a recibir un enlace para restablecer tu contraseña.",
+    });
+    expect(solicitarRecuperacionAdminServidorMock).toHaveBeenCalledWith("admin@club.org");
+    expect(createClientMock).not.toHaveBeenCalled();
+    expect(headersMock).not.toHaveBeenCalled();
+  });
+
+  it("devuelve el error seguro del flujo administrativo sin usar Supabase Auth nativo", async () => {
+    esEmailAdministrativoServidorMock.mockResolvedValue({ ok: true, data: false });
+    solicitarRecuperacionAdminServidorMock.mockResolvedValue({
+      ok: false,
+      message:
+        "No pudimos enviar el correo de recuperación. Intentá nuevamente en unos minutos.",
+    });
 
     const result = await solicitarRecuperacion({ email: "admin@club.org" }, "admin");
 
-    expect(result.ok).toBe(true);
-    const url = new URL(getRedirectTo(resetPasswordForEmail.mock.calls[0]) ?? "");
-    expect(url.origin).toBe("http://localhost:3000");
-    expect(url.pathname).toBe("/auth/callback");
-    expect(url.searchParams.get("next")).toBe("/restablecer-contrasena?acceso=admin");
+    expect(result).toEqual({
+      ok: false,
+      message:
+        "No pudimos enviar el correo de recuperación. Intentá nuevamente en unos minutos.",
+    });
+    expect(solicitarRecuperacionAdminServidorMock).toHaveBeenCalledWith("admin@club.org");
+    expect(createClientMock).not.toHaveBeenCalled();
+  });
+
+  it("no revela detalles si el flujo administrativo lanza una excepción", async () => {
+    esEmailAdministrativoServidorMock.mockResolvedValue({ ok: true, data: false });
+    solicitarRecuperacionAdminServidorMock.mockRejectedValue(
+      new Error("fallo admin@club.org token-secreto"),
+    );
+
+    const result = await solicitarRecuperacion({ email: "admin@club.org" }, "admin");
+
+    expect(result).toEqual({
+      ok: false,
+      message:
+        "No pudimos enviar el correo de recuperación. Intentá nuevamente en unos minutos.",
+    });
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      "Error inesperado en la recuperación administrativa.",
+    );
+    expect(JSON.stringify(consoleErrorSpy.mock.calls)).not.toContain("token-secreto");
+    expect(createClientMock).not.toHaveBeenCalled();
   });
 
   it("prioriza NEXT_PUBLIC_SITE_URL frente a los headers del request", async () => {
+    esEmailAdministrativoServidorMock.mockResolvedValue({ ok: true, data: false });
     vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://club.example.org/");
     const { resetPasswordForEmail } = mockSupabase();
 
@@ -183,6 +310,7 @@ describe("solicitarRecuperacion", () => {
   });
 
   it("usa host y protocolo reenviados cuando no hay origin ni URL configurada", async () => {
+    esEmailAdministrativoServidorMock.mockResolvedValue({ ok: true, data: false });
     headersMock.mockResolvedValue(
       new Headers({
         "x-forwarded-host": "club.example.org",
@@ -198,6 +326,7 @@ describe("solicitarRecuperacion", () => {
   });
 
   it("omite redirectTo si no se puede determinar el origen del sitio", async () => {
+    esEmailAdministrativoServidorMock.mockResolvedValue({ ok: true, data: false });
     headersMock.mockResolvedValue(new Headers());
     const { resetPasswordForEmail } = mockSupabase();
 
@@ -208,6 +337,7 @@ describe("solicitarRecuperacion", () => {
   });
 
   it("no revela si el correo existe y devuelve el mismo mensaje de éxito", async () => {
+    esEmailAdministrativoServidorMock.mockResolvedValue({ ok: true, data: false });
     const { resetPasswordForEmail } = mockSupabase();
 
     const result = await solicitarRecuperacion({ email: "noexiste@club.org" }, "socio");
@@ -221,6 +351,7 @@ describe("solicitarRecuperacion", () => {
   });
 
   it("traduce el límite de intentos a un mensaje seguro", async () => {
+    esEmailAdministrativoServidorMock.mockResolvedValue({ ok: true, data: false });
     mockSupabase({ resetError: { status: 429 } });
 
     const result = await solicitarRecuperacion({ email: "socio@club.org" }, "socio");
@@ -233,6 +364,7 @@ describe("solicitarRecuperacion", () => {
   });
 
   it("devuelve un error seguro y registra sin datos sensibles ante un fallo desconocido", async () => {
+    esEmailAdministrativoServidorMock.mockResolvedValue({ ok: true, data: false });
     mockSupabase({
       resetError: { message: "Database error", status: 500, code: "unexpected" },
     });
@@ -290,7 +422,12 @@ describe("restablecerContrasena", () => {
   });
 
   it("actualiza la contraseña con sesión de recuperación, cierra la sesión y redirige al login de socio", async () => {
-    const { updateUser, signOut } = mockSupabase();
+    const { updateUser, signOut, getUser } = mockSupabase({
+      getUserData: {
+        data: { user: { id: "user-1", app_metadata: {} } },
+        error: null,
+      },
+    });
 
     const result = await restablecerContrasena({
       password: "ClaveNueva1",
@@ -303,18 +440,23 @@ describe("restablecerContrasena", () => {
       redirectTo: "/login?contrasena-actualizada=1",
     });
     expect(updateUser).toHaveBeenCalledWith({ password: "ClaveNueva1" });
+    expect(getUser).toHaveBeenCalledTimes(1);
     expect(signOut).toHaveBeenCalledTimes(1);
     expect(signOut).toHaveBeenCalledWith({ scope: "global" });
   });
 
   it.each(["admin_general", "admin_socios", "admin_contenido"] as const)(
-    "redirige al login administrativo cuando el rol de personal es %s",
+    "rechaza el cambio de contraseña nativa para rol administrativo %s antes de updateUser",
     async (role) => {
-      const { updateUser, signOut } = mockSupabase({
+      const { updateUser, signOut, getUser } = mockSupabase({
         claims: {
           sub: "admin-1",
           amr: [{ method: "recovery" }],
           app_metadata: { role },
+        },
+        getUserData: {
+          data: { user: { id: "admin-1", app_metadata: { role } } },
+          error: null,
         },
       });
 
@@ -323,13 +465,10 @@ describe("restablecerContrasena", () => {
         confirmPassword: "ClaveNueva1",
       });
 
-      expect(result).toEqual({
-        ok: true,
-        message: MENSAJE_CONTRASENA_ACTUALIZADA,
-        redirectTo: "/admin/login?contrasena-actualizada=1",
-      });
-      expect(updateUser).toHaveBeenCalledWith({ password: "ClaveNueva1" });
-      expect(signOut).toHaveBeenCalledWith({ scope: "global" });
+      expect(result).toEqual({ ok: false, message: MENSAJE_ENLACE_INVALIDO });
+      expect(updateUser).not.toHaveBeenCalled();
+      expect(getUser).toHaveBeenCalledTimes(1);
+      expect(signOut).not.toHaveBeenCalled();
     },
   );
 
@@ -341,6 +480,10 @@ describe("restablecerContrasena", () => {
           sub: "user-1",
           amr: [{ method: "recovery" }],
           app_metadata: appMetadata,
+        },
+        getUserData: {
+          data: { user: { id: "user-1", app_metadata: appMetadata } },
+          error: null,
         },
       });
 
@@ -381,9 +524,45 @@ describe("restablecerContrasena", () => {
     },
   );
 
+  it("rechaza el cambio de contraseña si getUser falla", async () => {
+    const { updateUser, signOut, getUser } = mockSupabase({
+      getUserError: { status: 401, code: "bad_jwt" },
+    });
+
+    const result = await restablecerContrasena({
+      password: "ClaveNueva1",
+      confirmPassword: "ClaveNueva1",
+    });
+
+    expect(result).toEqual({ ok: false, message: MENSAJE_ENLACE_INVALIDO });
+    expect(getUser).toHaveBeenCalledTimes(1);
+    expect(updateUser).not.toHaveBeenCalled();
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
+  it("rechaza el cambio de contraseña si getUser no devuelve usuario", async () => {
+    const { updateUser, signOut, getUser } = mockSupabase({
+      getUserData: { data: null, error: null },
+    });
+
+    const result = await restablecerContrasena({
+      password: "ClaveNueva1",
+      confirmPassword: "ClaveNueva1",
+    });
+
+    expect(result).toEqual({ ok: false, message: MENSAJE_ENLACE_INVALIDO });
+    expect(getUser).toHaveBeenCalledTimes(1);
+    expect(updateUser).not.toHaveBeenCalled();
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
   it("exige que la contraseña nueva sea distinta de la anterior", async () => {
     mockSupabase({
       updateError: { code: "same_password", message: "New password should be different" },
+      getUserData: {
+        data: { user: { id: "user-1", app_metadata: {} } },
+        error: null,
+      },
     });
 
     const result = await restablecerContrasena({
@@ -403,6 +582,10 @@ describe("restablecerContrasena", () => {
         code: "weak_password",
         message: "Password is known to be weak and easy to guess",
       },
+      getUserData: {
+        data: { user: { id: "user-1", app_metadata: {} } },
+        error: null,
+      },
     });
 
     const result = await restablecerContrasena({
@@ -419,6 +602,10 @@ describe("restablecerContrasena", () => {
   it("informa que el enlace venció cuando la sesión de recuperación no es válida al actualizar", async () => {
     mockSupabase({
       updateError: { status: 401, message: "Invalid JWT", code: "bad_jwt" },
+      getUserData: {
+        data: { user: { id: "user-1", app_metadata: {} } },
+        error: null,
+      },
     });
 
     const result = await restablecerContrasena({
@@ -433,7 +620,13 @@ describe("restablecerContrasena", () => {
   });
 
   it("traduce el límite de intentos a un mensaje seguro", async () => {
-    mockSupabase({ updateError: { status: 429 } });
+    mockSupabase({
+      updateError: { status: 429 },
+      getUserData: {
+        data: { user: { id: "user-1", app_metadata: {} } },
+        error: null,
+      },
+    });
 
     const result = await restablecerContrasena({
       password: "ClaveNueva1",
@@ -449,6 +642,10 @@ describe("restablecerContrasena", () => {
   it("devuelve un error seguro y registra sin contraseña ante un fallo desconocido", async () => {
     mockSupabase({
       updateError: { message: "Database error", status: 500, code: "unexpected" },
+      getUserData: {
+        data: { user: { id: "user-1", app_metadata: {} } },
+        error: null,
+      },
     });
 
     const result = await restablecerContrasena({
@@ -470,6 +667,10 @@ describe("restablecerContrasena", () => {
   it("intenta el cierre local si falla el cierre global de sesión", async () => {
     const { signOut } = mockSupabase({
       signOutGlobalError: { message: "Error de red con token secreto", status: 500 },
+      getUserData: {
+        data: { user: { id: "user-1", app_metadata: {} } },
+        error: null,
+      },
     });
 
     const result = await restablecerContrasena({
@@ -488,7 +689,13 @@ describe("restablecerContrasena", () => {
   });
 
   it("intenta el cierre local si el cierre global lanza una excepción", async () => {
-    const { signOut } = mockSupabase({ signOutGlobalRejects: true });
+    const { signOut } = mockSupabase({
+      signOutGlobalRejects: true,
+      getUserData: {
+        data: { user: { id: "user-1", app_metadata: {} } },
+        error: null,
+      },
+    });
 
     const result = await restablecerContrasena({
       password: "ClaveNueva1",
@@ -509,6 +716,10 @@ describe("restablecerContrasena", () => {
     const { signOut } = mockSupabase({
       signOutGlobalRejects: true,
       signOutLocalRejects: true,
+      getUserData: {
+        data: { user: { id: "user-1", app_metadata: {} } },
+        error: null,
+      },
     });
 
     const result = await restablecerContrasena({

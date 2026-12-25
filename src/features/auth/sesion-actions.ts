@@ -4,9 +4,10 @@ import { z } from "zod";
 import { redirect } from "next/navigation";
 import { estadoSolicitudSchema } from "@/types/socios";
 import { createClient } from "@/lib/supabase/server";
-import { obtenerRolPersonalDeAppMetadata } from "@/lib/auth/roles";
+import { obtenerAccesoAdministrativo } from "@/lib/auth/admin-access";
 import { getSesionVerificada } from "@/lib/auth/session-security";
 import { esErrorRateLimit, logAuthError, type AuthErrorLike } from "./auth-errors";
+import { MENSAJE_ACCESO_ADMIN_BLOQUEADO } from "./admin-recovery/messages";
 import {
   accesoSchema,
   extractFieldErrors,
@@ -98,20 +99,27 @@ export async function iniciarSesion(
     return { ok: false, message: getLoginErrorMessage(error) };
   }
 
-  const sesion = await getSesionVerificada(supabase);
-  if (sesion.estado !== "normal") {
-    await cerrarSesionLocal(supabase);
-    return { ok: false, message: MENSAJE_ERROR_GENERAL };
-  }
-
   if (parsedAcceso.data === "admin") {
-    const rolPersonal = obtenerRolPersonalDeAppMetadata(sesion.appMetadata);
-    if (!rolPersonal) {
+    const acceso = await obtenerAccesoAdministrativo(
+      supabase,
+      () => supabase.rpc("acceso_administrativo_bloqueado"),
+    );
+
+    if (!acceso.permitido) {
       await cerrarSesionLocal(supabase);
-      return { ok: false, message: MENSAJE_SIN_PERMISO_ADMIN };
+
+      if (acceso.motivo === "rol") {
+        return { ok: false, message: MENSAJE_SIN_PERMISO_ADMIN };
+      }
+
+      if (acceso.motivo === "bloqueado") {
+        return { ok: false, message: MENSAJE_ACCESO_ADMIN_BLOQUEADO };
+      }
+
+      return { ok: false, message: MENSAJE_ERROR_GENERAL };
     }
 
-    if (rolPersonal === "admin_contenido") {
+    if (acceso.rol === "admin_contenido") {
       return {
         ok: true,
         redirectTo: null,
@@ -121,6 +129,12 @@ export async function iniciarSesion(
     }
 
     return { ok: true, redirectTo: "/admin/solicitudes" };
+  }
+
+  const sesion = await getSesionVerificada(supabase);
+  if (sesion.estado !== "normal") {
+    await cerrarSesionLocal(supabase);
+    return { ok: false, message: MENSAJE_ERROR_GENERAL };
   }
 
   const { data: row, error: rowError } = await supabase

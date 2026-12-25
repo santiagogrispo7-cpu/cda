@@ -9,8 +9,8 @@ import { Heading, Text } from "@/components/ui/typography";
 import { LogoutForm } from "@/features/auth/logout-form";
 import { AdminReabrirSolicitud } from "@/features/usuarios/admin-reabrir-solicitud";
 import { AdminSolicitudActions } from "@/features/usuarios/admin-solicitud-actions";
-import { puedeGestionarSociosDesdeAppMetadata } from "@/lib/auth/roles";
-import { getSesionVerificada } from "@/lib/auth/session-security";
+import { obtenerAccesoAdministrativo } from "@/lib/auth/admin-access";
+import { puedeGestionarSocios } from "@/lib/auth/roles";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
@@ -64,12 +64,13 @@ function DatosSolicitud({ solicitud }: { solicitud: SolicitudRevision }) {
 
 export default async function AdminSolicitudesPage() {
   const supabase = await createClient();
-  const sesion = await getSesionVerificada(supabase);
+  const acceso = await obtenerAccesoAdministrativo(
+    supabase,
+    () => supabase.rpc("acceso_administrativo_bloqueado"),
+    { permitirRol: puedeGestionarSocios },
+  );
 
-  if (
-    sesion.estado !== "normal" ||
-    !puedeGestionarSociosDesdeAppMetadata(sesion.appMetadata)
-  ) {
+  if (!acceso.permitido) {
     redirect("/admin/login");
   }
 

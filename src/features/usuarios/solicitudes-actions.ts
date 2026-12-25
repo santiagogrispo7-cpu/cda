@@ -3,8 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { extractFieldErrors } from "@/lib/validation/field-errors";
-import { puedeGestionarSociosDesdeAppMetadata } from "@/lib/auth/roles";
-import { getSesionVerificada } from "@/lib/auth/session-security";
+import { obtenerAccesoAdministrativo } from "@/lib/auth/admin-access";
+import { puedeGestionarSocios } from "@/lib/auth/roles";
 import { createClient } from "@/lib/supabase/server";
 import {
   motivoRechazoOpcionalSchema,
@@ -95,12 +95,13 @@ function getRpcErrorMessage(
 
 async function requireGestionSocios() {
   const supabase = await createClient();
-  const sesion = await getSesionVerificada(supabase);
+  const acceso = await obtenerAccesoAdministrativo(
+    supabase,
+    () => supabase.rpc("acceso_administrativo_bloqueado"),
+    { permitirRol: puedeGestionarSocios },
+  );
 
-  if (
-    sesion.estado !== "normal" ||
-    !puedeGestionarSociosDesdeAppMetadata(sesion.appMetadata)
-  ) {
+  if (!acceso.permitido) {
     return { supabase: null, error: "No autorizado." } as const;
   }
 
@@ -160,6 +161,8 @@ export async function aprobarSolicitudAction(
   }
 
   revalidatePath("/admin/solicitudes");
+  revalidatePath("/admin/socios");
+  revalidatePath(`/admin/socios/${parsedSocioId.data}`);
   return { ok: true, message: "Solicitud aprobada." };
 }
 
