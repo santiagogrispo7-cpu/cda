@@ -32,7 +32,7 @@ const SOCIO_ANA = {
   membresia_estado: "activa",
 };
 
-function pagoBasico(overrides: { fechaPago?: string; importe?: string } = {}) {
+function pagoBasico(overrides: { fechaPago?: string; importe?: string | number } = {}) {
   return {
     id: PAGO_ID,
     socio_id: SOCIO_ID,
@@ -44,8 +44,6 @@ function pagoBasico(overrides: { fechaPago?: string; importe?: string } = {}) {
     anulado_en: null,
     anulado_por: null,
     motivo_anulacion: null,
-    importe_aplicado: "0.00",
-    saldo_disponible: "5000.00",
   };
 }
 
@@ -72,7 +70,7 @@ function mockPagoPageSetup(role: string, overrides?: { pagos?: RespuestaSupabase
 
   return mockPaginaAdmin({
     role,
-    rpc: (_nombre: string, _parametros: Record<string, unknown>) => {
+    rpc: (_nombre: string, _parametros?: Record<string, unknown>) => {
       return { data: null, error: null };
     },
     tablas,
@@ -93,7 +91,7 @@ describe("PagosPage", () => {
   it("muestra lista vacía de pagos para el rol admin_general", async () => {
     const { getClaims } = mockPagoPageSetup("admin_general");
 
-    render(await PagosPage({ params: Promise.resolve({}) }));
+    render(await PagosPage({ searchParams: Promise.resolve({}) }));
 
     const mainContent = screen.getByRole("main");
     expect(mainContent).toBeInTheDocument();
@@ -106,16 +104,21 @@ describe("PagosPage", () => {
 
   it("muestra pagos con datos", async () => {
     const { getClaims, from, rpc } = mockPagoPageSetup("admin_general", {
-      pagos: [{ data: [{ id: PAGO_ID, socio_id: SOCIO_ID, importe: "5000.00", fecha_pago: REFERENCIA, observaciones: "Pago en efectivo", registrado_por: "admin-1", creado_en: `${REFERENCIA}T15:00:00.000Z`, anulado_en: null, anulado_por: null, motivo_anulacion: null, importe_aplicado: "0.00", saldo_disponible: "5000.00" }], error: null, count: 1 }],
+      pagos: { data: [pagoBasico()], error: null, count: 1 },
     });
 
-    render(await PagosPage({ params: Promise.resolve({}) }));
+    render(await PagosPage({ searchParams: Promise.resolve({}) }));
 
     const mainContent = screen.getByRole("main");
     expect(mainContent).toBeInTheDocument();
 
     // Verificar que el heading "Pagos" está en la página
     expect(screen.getByRole("heading", { level: 1, name: "Pagos" })).toBeInTheDocument();
+    expect(screen.getByText("Ana Pérez")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver detalle" })).toHaveAttribute(
+      "href",
+      `/admin/socios/pagos/${PAGO_ID}`,
+    );
 
     // Verificar claims y from
     expect(getClaims).toHaveBeenCalledTimes(1);
@@ -123,12 +126,32 @@ describe("PagosPage", () => {
     expect(rpc).toHaveBeenNthCalledWith(1, "acceso_administrativo_bloqueado");
   });
 
+  it("muestra pagos con importes numéricos devueltos por PostgREST", async () => {
+    mockPagoPageSetup("admin_general", {
+      pagos: { data: [pagoBasico({ importe: 5200 })], error: null, count: 1 },
+    });
+
+    render(await PagosPage({ searchParams: Promise.resolve({}) }));
+
+    const mainContent = screen.getByRole("main");
+    expect(mainContent).toBeInTheDocument();
+    expect(screen.getByText("Ana Pérez")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver detalle" })).toHaveAttribute(
+      "href",
+      `/admin/socios/pagos/${PAGO_ID}`,
+    );
+    expect(
+      within(mainContent).getByRole("table", { name: "Historial de pagos" }),
+    ).toHaveTextContent(/5\.200,00/);
+    expect(mainContent).not.toHaveTextContent("No pudimos cargar los pagos.");
+  });
+
   it("muestra alerta cuando error al cargar pagos", async () => {
     const { rpc } = mockPagoPageSetup("admin_general", {
       pagos: { data: null, error: { message: "fallo base" }, count: null },
     });
 
-    render(await PagosPage({ params: Promise.resolve({}) }));
+    render(await PagosPage({ searchParams: Promise.resolve({}) }));
 
     const mainContent = screen.getByRole("main");
     expect(mainContent).toBeInTheDocument();
@@ -142,10 +165,10 @@ describe("PagosPage", () => {
 
   it("muestra estado vacío cuando no hay pagos", async () => {
     const { from } = mockPagoPageSetup("admin_general", {
-      pagos: [{ data: [], error: null, count: 0 }],
+      pagos: { data: [], error: null, count: 0 },
     });
 
-    render(await PagosPage({ params: Promise.resolve({}) }));
+    render(await PagosPage({ searchParams: Promise.resolve({}) }));
 
     const mainContent = screen.getByRole("main");
     expect(mainContent).toBeInTheDocument();

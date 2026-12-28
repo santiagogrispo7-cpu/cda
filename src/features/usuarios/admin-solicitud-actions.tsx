@@ -23,7 +23,7 @@ export function AdminSolicitudActions({ socioId }: { socioId: string }) {
   );
 
   return (
-    <div className="space-y-3 border-t border-line pt-4">
+    <div className="space-y-4 border-t border-line pt-4">
       <form action={aprobarAction} className="space-y-2">
         <input type="hidden" name="socioId" value={socioId} />
         <Button type="submit" size="md" fullWidth disabled={aprobarPending}>
@@ -34,18 +34,23 @@ export function AdminSolicitudActions({ socioId }: { socioId: string }) {
         ) : null}
       </form>
 
-      <form action={rechazarAction} className="space-y-2">
+      <form
+        action={rechazarAction}
+        className="space-y-3 rounded-xl border border-line bg-background/60 p-4"
+      >
         <input type="hidden" name="socioId" value={socioId} />
-        <label htmlFor={`motivo-${socioId}`} className="block text-sm font-medium text-ink">
-          Motivo de rechazo (opcional)
-        </label>
-        <Input
-          id={`motivo-${socioId}`}
-          name="motivo"
-          type="text"
-          maxLength={300}
-          placeholder="Ej.: datos incompletos"
-        />
+        <div className="space-y-1.5">
+          <label htmlFor={`motivo-${socioId}`} className="block text-sm font-medium text-ink">
+            Motivo de rechazo (opcional)
+          </label>
+          <Input
+            id={`motivo-${socioId}`}
+            name="motivo"
+            type="text"
+            maxLength={300}
+            placeholder="Ej.: datos incompletos"
+          />
+        </div>
         <Button type="submit" variant="secondary" size="md" fullWidth disabled={rechazarPending}>
           {rechazarPending ? "Rechazando..." : "Rechazar solicitud"}
         </Button>

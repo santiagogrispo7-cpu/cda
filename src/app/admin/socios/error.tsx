@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { AdminSimpleHeader } from "@/components/layout/admin-simple-header";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 
@@ -24,11 +25,15 @@ export default function SociosError({
   }, [error.digest, error.message, error.stack]);
 
   return (
-    <main className="mx-auto max-w-3xl space-y-4 px-5 py-10 sm:px-8">
-      <Alert variant="error" title="No pudimos mostrar la sección de socios">
-        Ocurrió un problema al cargar la información. Intentá nuevamente en unos minutos.
-      </Alert>
-      <Button onClick={() => reset()}>Reintentar</Button>
-    </main>
+    <div className="min-h-dvh bg-background">
+      <AdminSimpleHeader marcaHref="/admin/socios" />
+
+      <main className="mx-auto w-full max-w-3xl space-y-4 px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
+        <Alert variant="error" title="No pudimos mostrar la sección de socios">
+          Ocurrió un problema al cargar la información. Intentá nuevamente en unos minutos.
+        </Alert>
+        <Button onClick={() => reset()}>Reintentar</Button>
+      </main>
+    </div>
   );
 }

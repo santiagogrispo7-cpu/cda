@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { idRegistroSchema } from "@/lib/validation/identificadores";
 import { fechaISOOutputSchema } from "@/lib/validation/fechas";
-import { importeDecimalSchema } from "@/lib/validation/montos";
+import { importeDecimalSchema, importeDecimalTablaSchema } from "@/lib/validation/montos";
 import { cuotaSaldoSchema, resumenSaldosSocioSchema } from "./cuotas";
 
 export const ESTADOS_PAGO = ["activo", "anulado"] as const;
@@ -14,7 +14,7 @@ export const aplicacionPagoSchema = z.object({
   id: idRegistroSchema,
   pago_id: z.string().min(1),
   cuota_id: z.string().min(1),
-  importe: importeDecimalSchema,
+  importe: importeDecimalTablaSchema,
   aplicado_por: z.string().min(1),
   creado_en: z.string(),
   revertida_en: z.string().nullable(),

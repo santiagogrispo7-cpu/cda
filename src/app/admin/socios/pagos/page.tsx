@@ -4,9 +4,21 @@ import { AdminFinanzasShell } from "@/components/layout/admin-finanzas-shell";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ButtonLink } from "@/components/ui/button-link";
+import { EmptyState } from "@/components/ui/empty-state";
+import { FilterForm } from "@/components/ui/filter-form";
 import { Input } from "@/components/ui/input";
 import { PaginationNav } from "@/components/ui/pagination";
 import { Select } from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHeadCell,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { TextLink } from "@/components/ui/text-link";
 import { responsableAdministrativo } from "@/features/cuotas/admin-cuotas";
 import {
@@ -66,16 +78,14 @@ export default async function PagosPage({ searchParams }: PagosPageProps = {}) {
       seccion="pagos"
       titulo="Pagos"
       descripcion="Historial de pagos registrados, su aplicación a cuotas, saldo disponible y anulaciones."
-      acciones={<TextLink href="/admin/socios/pagos/nuevo">Registrar pago</TextLink>}
+      acciones={
+        <ButtonLink href="/admin/socios/pagos/nuevo">Registrar pago</ButtonLink>
+      }
     >
-      <form
-        method="get"
-        action="/admin/socios/pagos"
-        className="rounded-2xl border border-line bg-surface p-4 shadow-card sm:p-5"
-      >
+      <FilterForm method="get" action="/admin/socios/pagos">
         {filtros.socioId ? <input type="hidden" name="socioId" value={filtros.socioId} /> : null}
         <div className="grid gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto] md:items-end">
-          <div className="space-y-1.5">
+          <div className="min-w-0 space-y-1.5">
             <label htmlFor="q" className="block text-sm font-medium text-ink">
               Buscar socio
             </label>
@@ -89,7 +99,7 @@ export default async function PagosPage({ searchParams }: PagosPageProps = {}) {
             />
           </div>
 
-          <div className="space-y-1.5">
+          <div className="min-w-0 space-y-1.5">
             <label htmlFor="estado" className="block text-sm font-medium text-ink">
               Estado
             </label>
@@ -106,13 +116,13 @@ export default async function PagosPage({ searchParams }: PagosPageProps = {}) {
           <div className="flex flex-wrap items-center gap-2 md:justify-end">
             <Button type="submit">Filtrar</Button>
             {hayFiltros ? (
-              <TextLink href="/admin/socios/pagos" className="inline-flex h-11 items-center px-2">
+              <ButtonLink href="/admin/socios/pagos" variant="ghost">
                 Limpiar
-              </TextLink>
+              </ButtonLink>
             ) : null}
           </div>
         </div>
-      </form>
+      </FilterForm>
 
       {filtros.socioId ? (
         <Alert variant="info">
@@ -128,66 +138,55 @@ export default async function PagosPage({ searchParams }: PagosPageProps = {}) {
           No pudimos cargar los pagos. Intentá nuevamente en unos minutos.
         </Alert>
       ) : pagos.length === 0 ? (
-        <Alert variant="info" title="Sin pagos">
-          {hayFiltros
-            ? "No hay pagos que coincidan con los filtros seleccionados."
-            : "Todavía no se registraron pagos."}
-        </Alert>
+        <EmptyState
+          title="Sin pagos"
+          description={
+            hayFiltros
+              ? "No hay pagos que coincidan con los filtros seleccionados."
+              : "Todavía no se registraron pagos."
+          }
+        />
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-line bg-surface shadow-card">
-          <table className="w-full min-w-[1020px] border-collapse text-left text-sm">
+        <TableContainer>
+          <Table className="min-w-[1020px]">
             <caption className="sr-only">Historial de pagos</caption>
-            <thead className="border-b border-line bg-background/70 text-xs tracking-wide text-muted uppercase">
+            <TableHeader>
               <tr>
-                <th scope="col" className="px-4 py-3 font-semibold sm:px-6">
-                  Fecha de pago
-                </th>
-                <th scope="col" className="px-4 py-3 font-semibold">
-                  Socio
-                </th>
-                <th scope="col" className="px-4 py-3 font-semibold">
-                  Importe
-                </th>
-                <th scope="col" className="px-4 py-3 font-semibold">
-                  Aplicado
-                </th>
-                <th scope="col" className="px-4 py-3 font-semibold">
-                  Saldo disponible
-                </th>
-                <th scope="col" className="px-4 py-3 font-semibold">
-                  Estado
-                </th>
-                <th scope="col" className="px-4 py-3 font-semibold">
-                  Registrado por
-                </th>
-                <th scope="col" className="px-4 py-3 font-semibold sm:px-6">
+                <TableHeadCell>Fecha de pago</TableHeadCell>
+                <TableHeadCell>Socio</TableHeadCell>
+                <TableHeadCell>Importe</TableHeadCell>
+                <TableHeadCell>Aplicado</TableHeadCell>
+                <TableHeadCell>Saldo disponible</TableHeadCell>
+                <TableHeadCell>Estado</TableHeadCell>
+                <TableHeadCell>Registrado por</TableHeadCell>
+                <TableHeadCell>
                   <span className="sr-only">Acciones</span>
-                </th>
+                </TableHeadCell>
               </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
+            </TableHeader>
+            <TableBody>
               {pagos.map((pago) => (
-                <tr key={pago.id} className="align-top hover:bg-background/60">
-                  <td className="px-4 py-3.5 whitespace-nowrap text-ink sm:px-6">
+                <TableRow key={pago.id} align="top">
+                  <TableCell className="whitespace-nowrap">
                     {formatearFecha(pago.fechaPago)}
-                  </td>
-                  <td className="px-4 py-3.5">
+                  </TableCell>
+                  <TableCell>
                     <TextLink href={`/admin/socios/${pago.socioId}`}>
                       {pago.socio.nombre} {pago.socio.apellido}
                     </TextLink>
                     <span className="mt-0.5 block text-xs text-muted">DNI {pago.socio.dni}</span>
-                  </td>
-                  <td className="px-4 py-3.5 whitespace-nowrap font-medium text-ink">
+                  </TableCell>
+                  <TableCell className="font-medium whitespace-nowrap">
                     {formatearMoneda(pago.importe)}
-                  </td>
-                  <td className="px-4 py-3.5 whitespace-nowrap text-ink">
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap">
                     {formatearMoneda(pago.importeAplicado)}
-                  </td>
-                  <td className="px-4 py-3.5 whitespace-nowrap text-ink">
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap">
                     {formatearMoneda(pago.saldoDisponible)}
-                  </td>
-                  <td className="px-4 py-3.5">
-                    <Badge variant={pago.estado === "activo" ? "brand" : "neutral"}>
+                  </TableCell>
+                  <TableCell>
+                    <Badge variant={pago.estado === "activo" ? "success" : "danger"} dot>
                       {etiquetaEstadoPago(pago.estado)}
                     </Badge>
                     {pago.estado === "anulado" ? (
@@ -198,18 +197,18 @@ export default async function PagosPage({ searchParams }: PagosPageProps = {}) {
                         Motivo: {pago.motivoAnulacion ?? "—"}
                       </span>
                     ) : null}
-                  </td>
-                  <td className="px-4 py-3.5 break-all text-ink">
+                  </TableCell>
+                  <TableCell className="break-words">
                     {responsableAdministrativo("admin", pago.registradoPor)}
-                  </td>
-                  <td className="px-4 py-3.5 text-right whitespace-nowrap sm:px-6">
+                  </TableCell>
+                  <TableCell className="text-right whitespace-nowrap">
                     <TextLink href={`/admin/socios/pagos/${pago.id}`}>Ver detalle</TextLink>
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
-        </div>
+            </TableBody>
+          </Table>
+        </TableContainer>
       )}
 
       {!hayError && totalPaginas > 1 ? (

@@ -1,14 +1,24 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ClubBrand } from "@/components/layout/club-brand";
+import { AdminFinanzasShell } from "@/components/layout/admin-finanzas-shell";
 import { Alert } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
+import { Badge, type BadgeVariant } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ButtonLink } from "@/components/ui/button-link";
+import { EmptyState } from "@/components/ui/empty-state";
+import { FilterForm } from "@/components/ui/filter-form";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHeadCell,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { TextLink } from "@/components/ui/text-link";
-import { Heading, Text } from "@/components/ui/typography";
-import { LogoutForm } from "@/features/auth/logout-form";
 import {
   ETIQUETAS_ESTADO_MEMBRESIA,
   ETIQUETAS_ESTADO_SOLICITUD,
@@ -22,7 +32,7 @@ import { obtenerAccesoAdministrativo } from "@/lib/auth/admin-access";
 import { puedeGestionarSocios } from "@/lib/auth/roles";
 import { formatearFecha } from "@/lib/formatting/fecha";
 import { createClient } from "@/lib/supabase/server";
-import { ESTADOS_SOLICITUD } from "@/types/socios";
+import { ESTADOS_SOLICITUD, type EstadoMembresia } from "@/types/socios";
 
 export const metadata: Metadata = {
   title: "Socios",
@@ -34,6 +44,12 @@ type SociosPageProps = {
 
 function tieneFiltrosActivos(filtros: FiltrosSocios): boolean {
   return Boolean(filtros.busqueda || filtros.solicitud || filtros.membresia);
+}
+
+function varianteEstadoMembresia(estado: EstadoMembresia | null): BadgeVariant {
+  if (estado === "activa") return "success";
+  if (estado === "inactiva") return "warning";
+  return "neutral";
 }
 
 export default async function SociosPage({ searchParams }: SociosPageProps = {}) {
@@ -62,174 +78,129 @@ export default async function SociosPage({ searchParams }: SociosPageProps = {})
   const socios = resultado?.ok ? resultado.socios : [];
 
   return (
-    <div className="min-h-dvh bg-background">
-      <header className="border-b border-line bg-surface">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-8">
-          <ClubBrand tone="default" />
-          <div className="flex items-center gap-3">
-            <span className="hidden text-sm text-muted sm:inline">Administración</span>
-            <LogoutForm destino="/admin/login" />
+    <AdminFinanzasShell
+      seccion={null}
+      titulo="Socios"
+      descripcion="Consultá el registro de socios y accedé a la ficha individual de cada uno."
+    >
+      <FilterForm method="get" action="/admin/socios">
+        <div className="grid gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto] md:items-end">
+          <div className="min-w-0 space-y-1.5">
+            <label htmlFor="q" className="block text-sm font-medium text-ink">
+              Buscar
+            </label>
+            <Input
+              id="q"
+              name="q"
+              type="search"
+              defaultValue={filtros.busqueda}
+              placeholder="Nombre, apellido o DNI"
+              maxLength={60}
+            />
+          </div>
+
+          <div className="min-w-0 space-y-1.5">
+            <label htmlFor="solicitud" className="block text-sm font-medium text-ink">
+              Estado de solicitud
+            </label>
+            <Select id="solicitud" name="solicitud" defaultValue={filtros.solicitud ?? ""}>
+              <option value="">Todos</option>
+              {ESTADOS_SOLICITUD.map((estado) => (
+                <option key={estado} value={estado}>
+                  {ETIQUETAS_ESTADO_SOLICITUD[estado]}
+                </option>
+              ))}
+            </Select>
+          </div>
+
+          <div className="min-w-0 space-y-1.5">
+            <label htmlFor="membresia" className="block text-sm font-medium text-ink">
+              Estado de membresía
+            </label>
+            <Select id="membresia" name="membresia" defaultValue={filtros.membresia ?? ""}>
+              <option value="">Todos</option>
+              {ESTADOS_MEMBRESIA.map((estado) => (
+                <option key={estado} value={estado}>
+                  {ETIQUETAS_ESTADO_MEMBRESIA[estado]}
+                </option>
+              ))}
+            </Select>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 md:justify-end">
+            <Button type="submit">Filtrar</Button>
+            {hayFiltros ? (
+              <ButtonLink href="/admin/socios" variant="ghost">
+                Limpiar
+              </ButtonLink>
+            ) : null}
           </div>
         </div>
-      </header>
+      </FilterForm>
 
-      <main className="mx-auto max-w-5xl space-y-6 px-5 py-8 sm:px-8 lg:py-12">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-1">
-            <Heading as="h1" size="lg">
-              Socios
-            </Heading>
-            <Text tone="muted">
-              Consultá el registro de socios y accedé a la ficha individual de cada uno.
-            </Text>
-          </div>
-          <div className="flex flex-wrap items-center gap-4">
-            <TextLink href="/admin/socios/cuotas">Cuotas y pagos</TextLink>
-            <TextLink href="/admin/socios/configuracion">Configuración</TextLink>
-            <TextLink href="/admin/solicitudes">Ver solicitudes</TextLink>
-          </div>
-        </div>
-
-        <form
-          method="get"
-          action="/admin/socios"
-          className="rounded-2xl border border-line bg-surface p-4 shadow-card sm:p-5"
-        >
-          <div className="grid gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto] md:items-end">
-            <div className="space-y-1.5">
-              <label htmlFor="q" className="block text-sm font-medium text-ink">
-                Buscar
-              </label>
-              <Input
-                id="q"
-                name="q"
-                type="search"
-                defaultValue={filtros.busqueda}
-                placeholder="Nombre, apellido o DNI"
-                maxLength={60}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label htmlFor="solicitud" className="block text-sm font-medium text-ink">
-                Estado de solicitud
-              </label>
-              <select
-                id="solicitud"
-                name="solicitud"
-                defaultValue={filtros.solicitud ?? ""}
-                className="h-12 w-full rounded-lg border border-line bg-white px-3 text-base text-ink transition-colors hover:border-muted/40 focus:border-brand-600 focus:ring-4 focus:ring-brand-600/15 focus:outline-none"
-              >
-                <option value="">Todos</option>
-                {ESTADOS_SOLICITUD.map((estado) => (
-                  <option key={estado} value={estado}>
-                    {ETIQUETAS_ESTADO_SOLICITUD[estado]}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="space-y-1.5">
-              <label htmlFor="membresia" className="block text-sm font-medium text-ink">
-                Estado de membresía
-              </label>
-              <select
-                id="membresia"
-                name="membresia"
-                defaultValue={filtros.membresia ?? ""}
-                className="h-12 w-full rounded-lg border border-line bg-white px-3 text-base text-ink transition-colors hover:border-muted/40 focus:border-brand-600 focus:ring-4 focus:ring-brand-600/15 focus:outline-none"
-              >
-                <option value="">Todos</option>
-                {ESTADOS_MEMBRESIA.map((estado) => (
-                  <option key={estado} value={estado}>
-                    {ETIQUETAS_ESTADO_MEMBRESIA[estado]}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 md:justify-end">
-              <Button type="submit">Filtrar</Button>
-              {hayFiltros ? (
-                <TextLink href="/admin/socios" className="inline-flex h-11 items-center px-2">
-                  Limpiar
-                </TextLink>
-              ) : null}
-            </div>
-          </div>
-        </form>
-
-        {hayError ? (
-          <Alert variant="error">
-            No pudimos cargar los socios. Intentá nuevamente en unos minutos.
-          </Alert>
-        ) : socios.length === 0 ? (
-          <Alert variant="info" title="Sin socios">
-            {hayFiltros
+      {hayError ? (
+        <Alert variant="error">
+          No pudimos cargar los socios. Intentá nuevamente en unos minutos.
+        </Alert>
+      ) : socios.length === 0 ? (
+        <EmptyState
+          title="Sin socios"
+          description={
+            hayFiltros
               ? "No hay socios que coincidan con los filtros seleccionados."
-              : "Todavía no hay socios registrados."}
-          </Alert>
-        ) : (
-          <div className="overflow-x-auto rounded-2xl border border-line bg-surface shadow-card">
-            <table className="w-full min-w-[760px] border-collapse text-left text-sm">
-              <caption className="sr-only">Listado de socios del club</caption>
-              <thead className="border-b border-line bg-background/70 text-xs tracking-wide text-muted uppercase">
-                <tr>
-                  <th scope="col" className="px-4 py-3 font-semibold sm:px-6">
-                    Socio
-                  </th>
-                  <th scope="col" className="px-4 py-3 font-semibold">
-                    DNI
-                  </th>
-                  <th scope="col" className="px-4 py-3 font-semibold">
-                    Fecha de alta
-                  </th>
-                  <th scope="col" className="px-4 py-3 font-semibold">
-                    Estado de solicitud
-                  </th>
-                  <th scope="col" className="px-4 py-3 font-semibold">
-                    Estado de membresía
-                  </th>
-                  <th scope="col" className="px-4 py-3 font-semibold sm:px-6">
-                    <span className="sr-only">Acciones</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line">
-                {socios.map((socio) => (
-                  <tr key={socio.id} className="align-middle hover:bg-background/60">
-                    <td className="px-4 py-3.5 sm:px-6">
-                      <Link
-                        href={`/admin/socios/${socio.id}`}
-                        className="font-medium text-brand-700 underline-offset-4 hover:underline"
-                      >
-                        {socio.nombre} {socio.apellido}
-                      </Link>
-                    </td>
-                    <td className="px-4 py-3.5 whitespace-nowrap text-ink">{socio.dni}</td>
-                    <td className="px-4 py-3.5 whitespace-nowrap text-ink">
-                      {formatearFecha(socio.created_at)}
-                    </td>
-                    <td className="px-4 py-3.5">
-                      <Badge variant={socio.estado === "aprobada" ? "brand" : "neutral"}>
-                        {ETIQUETAS_ESTADO_SOLICITUD[socio.estado]}
-                      </Badge>
-                    </td>
-                    <td className="px-4 py-3.5">
-                      <Badge variant={socio.membresia_estado === "activa" ? "brand" : "neutral"}>
-                        {etiquetaEstadoMembresia(socio.membresia_estado)}
-                      </Badge>
-                    </td>
-                    <td className="px-4 py-3.5 text-right whitespace-nowrap sm:px-6">
-                      <TextLink href={`/admin/socios/${socio.id}`}>Ver ficha</TextLink>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </main>
-    </div>
+              : "Todavía no hay socios registrados."
+          }
+        />
+      ) : (
+        <TableContainer>
+          <Table className="min-w-[680px]">
+            <caption className="sr-only">Listado de socios del club</caption>
+            <TableHeader>
+              <tr>
+                <TableHeadCell>Socio</TableHeadCell>
+                <TableHeadCell>DNI</TableHeadCell>
+                <TableHeadCell>Fecha de alta</TableHeadCell>
+                <TableHeadCell>Estado de solicitud</TableHeadCell>
+                <TableHeadCell>Estado de membresía</TableHeadCell>
+                <TableHeadCell>
+                  <span className="sr-only">Acciones</span>
+                </TableHeadCell>
+              </tr>
+            </TableHeader>
+            <TableBody>
+              {socios.map((socio) => (
+                <TableRow key={socio.id}>
+                  <TableCell>
+                    <TextLink href={`/admin/socios/${socio.id}`}>
+                      {socio.nombre} {socio.apellido}
+                    </TextLink>
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap">{socio.dni}</TableCell>
+                  <TableCell className="whitespace-nowrap">
+                    {formatearFecha(socio.created_at)}
+                  </TableCell>
+                  <TableCell>
+                    <Badge
+                      variant={socio.estado === "aprobada" ? "success" : "neutral"}
+                      dot
+                    >
+                      {ETIQUETAS_ESTADO_SOLICITUD[socio.estado]}
+                    </Badge>
+                  </TableCell>
+                  <TableCell>
+                    <Badge variant={varianteEstadoMembresia(socio.membresia_estado)} dot>
+                      {etiquetaEstadoMembresia(socio.membresia_estado)}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="text-right whitespace-nowrap">
+                    <TextLink href={`/admin/socios/${socio.id}`}>Ver ficha</TextLink>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      )}
+    </AdminFinanzasShell>
   );
 }

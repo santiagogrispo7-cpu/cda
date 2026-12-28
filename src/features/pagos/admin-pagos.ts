@@ -6,7 +6,11 @@ import {
   obtenerSociosResumenPorIds,
   type SocioResumen,
 } from "@/features/socios/socio-resumen";
-import { formatearCentavosAImporteDecimal, importeDecimalSchema, parsearImporteACentavos } from "@/lib/validation/montos";
+import {
+  formatearCentavosAImporteDecimal,
+  importeDecimalTablaSchema,
+  parsearImporteACentavos,
+} from "@/lib/validation/montos";
 import { idUuidSchema } from "@/lib/validation/identificadores";
 import { fechaISOOutputSchema } from "@/lib/validation/fechas";
 import { calcularTotalPaginas, interpretarPagina, rangoPagina } from "@/lib/paginacion";
@@ -79,7 +83,7 @@ export type CuotaReferenciaPago = {
   periodo: string;
   importe: string;
   fechaVencimiento: string;
-  estado: "pendiente" | "parcial" | "pagada" | "vencida";
+  estado: "pendiente" | "pagada" | "vencida";
 };
 
 export type AplicacionPagoAdmin = AplicacionPago & {
@@ -108,7 +112,7 @@ export type ResultadoSaldosSocioAdmin =
 const pagoFilaSchema = z.object({
   id: z.string().min(1),
   socio_id: z.string().min(1),
-  importe: importeDecimalSchema,
+  importe: importeDecimalTablaSchema,
   fecha_pago: fechaISOOutputSchema,
   observaciones: z.string().nullable(),
   registrado_por: z.string().min(1),
@@ -120,13 +124,13 @@ const pagoFilaSchema = z.object({
 
 const aplicacionImporteSchema = z.object({
   pago_id: z.string().min(1),
-  importe: importeDecimalSchema,
+  importe: importeDecimalTablaSchema,
 });
 
 const cuotaReferenciaSchema = z.object({
   id: z.string().min(1),
   periodo: z.string().min(1),
-  importe: importeDecimalSchema,
+  importe: importeDecimalTablaSchema,
   fecha_vencimiento: fechaISOOutputSchema,
   estado: estadoCuotaSchema,
 });

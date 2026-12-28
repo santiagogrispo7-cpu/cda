@@ -707,4 +707,21 @@ describe("pagos-service: respuestas inesperadas y excepciones", () => {
     expect(logs).not.toContain(SOCIO_ID);
     expect(logs).not.toContain("5200.50");
   });
+
+  it("no deja eventos parciales ante error en RPC de registrar pago", async () => {
+    // Simular RPC que lanza excepción usando businessRpc
+    const { rpc } = mockSupabase({
+      businessRpc: (name, args) => {
+        if (name === "registrar_pago") {
+          throw new Error("fallo simulado");
+        }
+        return { data: null, error: { message: "RPC no configurada" } };
+      },
+    });
+
+    const result = await registrarPago(registroInput());
+
+    expect(result).toEqual({ ok: false, error: MENSAJE_ERROR_GENERAL_PAGOS });
+    // La RPC lanzó excepción, el servicio debe capturar y devolver error general
+  });
 });

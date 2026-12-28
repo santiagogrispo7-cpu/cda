@@ -4,7 +4,18 @@ import { notFound, redirect } from "next/navigation";
 import { AdminFinanzasShell } from "@/components/layout/admin-finanzas-shell";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { ButtonLink } from "@/components/ui/button-link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHeadCell,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { TextLink } from "@/components/ui/text-link";
 import { Text } from "@/components/ui/typography";
 import {
@@ -21,6 +32,7 @@ import { formatearMoneda } from "@/lib/formatting/moneda";
 import { formatearPeriodo } from "@/lib/formatting/periodo";
 import { idUuidSchema } from "@/lib/validation/identificadores";
 import { createClient } from "@/lib/supabase/server";
+import type { EstadoCuota } from "@/types/cuotas";
 
 export const metadata: Metadata = {
   title: "Detalle de cuota",
@@ -30,11 +42,19 @@ type CuotaDetallePageProps = {
   params: Promise<{ id: string }>;
 };
 
+function varianteEstadoCuota(estado: EstadoCuota): "success" | "danger" | "neutral" {
+  if (estado === "pagada") return "success";
+  if (estado === "vencida") return "danger";
+  return "neutral";
+}
+
 function Dato({ etiqueta, valor }: { etiqueta: string; valor: ReactNode }) {
   return (
-    <div>
-      <dt className="font-medium text-muted">{etiqueta}</dt>
-      <dd className="break-words text-ink">{valor}</dd>
+    <div className="min-w-0">
+      <dt className="text-xs font-medium tracking-wide text-muted uppercase sm:text-sm sm:tracking-normal sm:normal-case">
+        {etiqueta}
+      </dt>
+      <dd className="mt-0.5 break-words text-ink">{valor}</dd>
     </div>
   );
 }
@@ -44,10 +64,6 @@ function DetalleCuota({ detalle }: { detalle: CuotaAdminDetalle }) {
 
   return (
     <>
-      <TextLink href="/admin/socios/cuotas" className="inline-flex text-sm">
-        ← Volver al listado de cuotas
-      </TextLink>
-
       <Card>
         <CardHeader>
           <CardTitle>Resumen de la cuota</CardTitle>
@@ -56,9 +72,9 @@ function DetalleCuota({ detalle }: { detalle: CuotaAdminDetalle }) {
             aplicaciones activas.
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent className="space-y-5">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant={cuota.estado === "pagada" ? "brand" : "neutral"}>
+            <Badge variant={varianteEstadoCuota(cuota.estado)} dot>
               {etiquetaEstadoCuota(cuota.estado)}
             </Badge>
             <Text size="sm" tone="muted">
@@ -66,7 +82,7 @@ function DetalleCuota({ detalle }: { detalle: CuotaAdminDetalle }) {
             </Text>
           </div>
 
-          <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
+          <dl className="grid gap-x-6 gap-y-4 rounded-xl border border-line bg-background/60 p-4 text-sm sm:grid-cols-2 lg:grid-cols-3 sm:p-5">
             <Dato
               etiqueta="Socio"
               valor={
@@ -81,9 +97,7 @@ function DetalleCuota({ detalle }: { detalle: CuotaAdminDetalle }) {
             <Dato etiqueta="Total pagado" valor={formatearMoneda(cuota.pagado)} />
             <Dato
               etiqueta="Saldo pendiente"
-              valor={
-                <span className="font-semibold">{formatearMoneda(cuota.saldo)}</span>
-              }
+              valor={<span className="font-semibold">{formatearMoneda(cuota.saldo)}</span>}
             />
             <Dato etiqueta="Vencimiento" valor={formatearFecha(cuota.fechaVencimiento)} />
             <Dato
@@ -104,42 +118,32 @@ function DetalleCuota({ detalle }: { detalle: CuotaAdminDetalle }) {
         </CardHeader>
         <CardContent>
           {aplicaciones.length === 0 ? (
-            <Text size="sm" tone="muted">
-              No hay pagos aplicados a esta cuota.
-            </Text>
+            <EmptyState
+              compact
+              title="Sin pagos aplicados"
+              description="No hay pagos aplicados a esta cuota."
+            />
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[820px] border-collapse text-left text-sm">
+            <TableContainer inset>
+              <Table className="min-w-[820px]">
                 <caption className="sr-only">Aplicaciones de pagos a la cuota</caption>
-                <thead className="border-b border-line text-xs tracking-wide text-muted uppercase">
+                <TableHeader>
                   <tr>
-                    <th scope="col" className="px-3 py-2 font-semibold first:pl-0">
-                      Fecha
-                    </th>
-                    <th scope="col" className="px-3 py-2 font-semibold">
-                      Pago
-                    </th>
-                    <th scope="col" className="px-3 py-2 font-semibold">
-                      Importe aplicado
-                    </th>
-                    <th scope="col" className="px-3 py-2 font-semibold">
-                      Estado
-                    </th>
-                    <th scope="col" className="px-3 py-2 font-semibold">
-                      Responsable
-                    </th>
-                    <th scope="col" className="px-3 py-2 font-semibold">
-                      Motivo de reversión
-                    </th>
+                    <TableHeadCell className="sm:px-4">Fecha</TableHeadCell>
+                    <TableHeadCell className="sm:px-4">Pago</TableHeadCell>
+                    <TableHeadCell className="sm:px-4">Importe aplicado</TableHeadCell>
+                    <TableHeadCell className="sm:px-4">Estado</TableHeadCell>
+                    <TableHeadCell className="sm:px-4">Responsable</TableHeadCell>
+                    <TableHeadCell className="sm:px-4">Motivo de reversión</TableHeadCell>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-line">
+                </TableHeader>
+                <TableBody>
                   {aplicaciones.map((aplicacion) => (
-                    <tr key={String(aplicacion.id)} className="align-top">
-                      <td className="px-3 py-3 whitespace-nowrap text-ink first:pl-0">
+                    <TableRow key={String(aplicacion.id)} align="top">
+                      <TableCell className="whitespace-nowrap sm:px-4">
                         {formatearFechaHora(aplicacion.creado_en)}
-                      </td>
-                      <td className="px-3 py-3 text-ink">
+                      </TableCell>
+                      <TableCell className="sm:px-4">
                         {aplicacion.pago ? (
                           <TextLink href={`/admin/socios/pagos/${aplicacion.pago_id}`}>
                             Pago del {formatearFecha(aplicacion.pago.fechaPago)} ·{" "}
@@ -151,12 +155,12 @@ function DetalleCuota({ detalle }: { detalle: CuotaAdminDetalle }) {
                         {aplicacion.pago?.estado === "anulado" ? (
                           <span className="block text-xs text-muted">Pago anulado</span>
                         ) : null}
-                      </td>
-                      <td className="px-3 py-3 whitespace-nowrap text-ink">
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap sm:px-4">
                         {formatearMoneda(aplicacion.importe)}
-                      </td>
-                      <td className="px-3 py-3">
-                        <Badge variant={aplicacion.estado === "activa" ? "brand" : "neutral"}>
+                      </TableCell>
+                      <TableCell className="sm:px-4">
+                        <Badge variant={aplicacion.estado === "activa" ? "success" : "neutral"} dot>
                           {aplicacion.estado === "activa" ? "Activa" : "Revertida"}
                         </Badge>
                         {aplicacion.revertida_en ? (
@@ -164,23 +168,23 @@ function DetalleCuota({ detalle }: { detalle: CuotaAdminDetalle }) {
                             {formatearFechaHora(aplicacion.revertida_en)}
                           </span>
                         ) : null}
-                      </td>
-                      <td className="px-3 py-3 break-all text-ink">
+                      </TableCell>
+                      <TableCell className="break-words sm:px-4">
                         {responsableAdministrativo("admin", aplicacion.aplicado_por)}
                         {aplicacion.revertida_por ? (
                           <span className="mt-1 block text-xs text-muted">
                             Reversión: {responsableAdministrativo("admin", aplicacion.revertida_por)}
                           </span>
                         ) : null}
-                      </td>
-                      <td className="px-3 py-3 break-words text-ink">
+                      </TableCell>
+                      <TableCell className="break-words sm:px-4">
                         {aplicacion.motivo_reversion ?? "—"}
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
-            </div>
+                </TableBody>
+              </Table>
+            </TableContainer>
           )}
         </CardContent>
       </Card>
@@ -194,49 +198,43 @@ function DetalleCuota({ detalle }: { detalle: CuotaAdminDetalle }) {
         </CardHeader>
         <CardContent>
           {eventos.length === 0 ? (
-            <Text size="sm" tone="muted">
-              Todavía no hay eventos registrados para esta cuota.
-            </Text>
+            <EmptyState
+              compact
+              title="Sin eventos registrados"
+              description="Todavía no hay eventos registrados para esta cuota."
+            />
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[760px] border-collapse text-left text-sm">
+            <TableContainer inset>
+              <Table className="min-w-[760px]">
                 <caption className="sr-only">Historial de auditoría de la cuota</caption>
-                <thead className="border-b border-line text-xs tracking-wide text-muted uppercase">
+                <TableHeader>
                   <tr>
-                    <th scope="col" className="px-3 py-2 font-semibold first:pl-0">
-                      Fecha
-                    </th>
-                    <th scope="col" className="px-3 py-2 font-semibold">
-                      Evento
-                    </th>
-                    <th scope="col" className="px-3 py-2 font-semibold">
-                      Responsable
-                    </th>
-                    <th scope="col" className="px-3 py-2 font-semibold">
-                      Motivo
-                    </th>
+                    <TableHeadCell className="sm:px-4">Fecha</TableHeadCell>
+                    <TableHeadCell className="sm:px-4">Evento</TableHeadCell>
+                    <TableHeadCell className="sm:px-4">Responsable</TableHeadCell>
+                    <TableHeadCell className="sm:px-4">Motivo</TableHeadCell>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-line">
+                </TableHeader>
+                <TableBody>
                   {eventos.map((evento) => (
-                    <tr key={String(evento.id)} className="align-top">
-                      <td className="px-3 py-3 whitespace-nowrap text-ink first:pl-0">
+                    <TableRow key={String(evento.id)} align="top">
+                      <TableCell className="whitespace-nowrap sm:px-4">
                         {formatearFechaHora(evento.creado_en)}
-                      </td>
-                      <td className="px-3 py-3 text-ink">
+                      </TableCell>
+                      <TableCell className="sm:px-4">
                         {descripcionEventoCuotasPagos(evento)}
-                      </td>
-                      <td className="px-3 py-3 break-all text-ink">
+                      </TableCell>
+                      <TableCell className="break-words sm:px-4">
                         {responsableAdministrativo(evento.actor_tipo, evento.actor_user_id)}
-                      </td>
-                      <td className="px-3 py-3 break-words text-ink">
+                      </TableCell>
+                      <TableCell className="break-words sm:px-4">
                         {evento.motivo ?? "—"}
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
-            </div>
+                </TableBody>
+              </Table>
+            </TableContainer>
           )}
         </CardContent>
       </Card>
@@ -273,11 +271,12 @@ export default async function CuotaDetallePage({ params }: CuotaDetallePageProps
       seccion="cuotas"
       titulo={detalle ? `Cuota ${formatearPeriodo(detalle.cuota.periodo)}` : "Detalle de cuota"}
       descripcion="Detalle de la cuota, pagos aplicados e historial de auditoría."
+      volver={{ href: "/admin/socios/cuotas", label: "Volver al listado de cuotas" }}
       acciones={
         detalle ? (
-          <TextLink href={`/admin/socios/pagos/nuevo?socioId=${detalle.socio.id}`}>
+          <ButtonLink href={`/admin/socios/pagos/nuevo?socioId=${detalle.socio.id}`}>
             Registrar pago para este socio
-          </TextLink>
+          </ButtonLink>
         ) : null
       }
     >

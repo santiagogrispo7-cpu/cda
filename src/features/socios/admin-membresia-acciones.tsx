@@ -173,7 +173,9 @@ export function AdminMembresiaAcciones({
               key={estado}
               type="button"
               size="md"
-              variant={estado === "activa" ? "primary" : "secondary"}
+              variant={
+                estado === "activa" ? "primary" : estado === "baja" ? "danger" : "secondary"
+              }
               onClick={() => elegirAccion(estado)}
             >
               {ETIQUETAS_ACCION[estado]}
@@ -181,7 +183,12 @@ export function AdminMembresiaAcciones({
           ))}
         </div>
       ) : (
-        <form noValidate onSubmit={handleSubmit} className="space-y-3" aria-busy={isSubmitting}>
+        <form
+          noValidate
+          onSubmit={handleSubmit}
+          className="space-y-4 rounded-xl border border-line bg-background/60 p-4"
+          aria-busy={isSubmitting}
+        >
           <p className="text-sm font-medium text-ink">
             Confirmar cambio a membresía {objetivo === "baja" ? "de baja" : objetivo}
           </p>
@@ -220,7 +227,7 @@ export function AdminMembresiaAcciones({
             <div className="space-y-1.5">
               <label
                 htmlFor={`confirmar-membresia-${socioId}`}
-                className="flex items-start gap-2.5 text-sm text-ink"
+                className="flex min-h-11 cursor-pointer items-start gap-2.5 py-2.5 text-sm leading-5 text-ink"
               >
                 <Checkbox
                   ref={checkboxRef}

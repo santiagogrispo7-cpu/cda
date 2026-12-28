@@ -9,7 +9,7 @@ export type PaginationNavProps = {
 };
 
 const baseLinkClass =
-  "inline-flex h-11 items-center justify-center rounded-lg border px-3.5 text-sm font-medium transition-colors";
+  "inline-flex min-h-11 items-center justify-center rounded-xl border px-4 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600";
 
 export function PaginationNav({
   pagina,
@@ -22,7 +22,7 @@ export function PaginationNav({
   return (
     <nav
       aria-label="Paginación"
-      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-4 py-3 text-sm shadow-card sm:px-5"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-4 py-3 text-sm shadow-card-sm sm:px-5"
     >
       <span className="text-muted">
         Página {pagina} de {totalPaginas}
@@ -31,14 +31,20 @@ export function PaginationNav({
         {anteriorHref ? (
           <Link
             href={anteriorHref}
-            className={cn(baseLinkClass, "border-line bg-white text-ink hover:border-brand-600 hover:text-brand-700")}
+            className={cn(
+              baseLinkClass,
+              "border-line bg-white text-ink hover:border-brand-600 hover:text-brand-700",
+            )}
           >
             Anterior
           </Link>
         ) : (
           <span
             aria-disabled="true"
-            className={cn(baseLinkClass, "cursor-not-allowed border-line bg-background text-muted opacity-70")}
+            className={cn(
+              baseLinkClass,
+              "cursor-not-allowed border-line bg-background text-muted opacity-70",
+            )}
           >
             Anterior
           </span>
@@ -46,14 +52,20 @@ export function PaginationNav({
         {siguienteHref ? (
           <Link
             href={siguienteHref}
-            className={cn(baseLinkClass, "border-brand-600 bg-brand-600 text-white hover:bg-brand-700")}
+            className={cn(
+              baseLinkClass,
+              "border-brand-600 bg-brand-600 text-white hover:border-brand-700 hover:bg-brand-700",
+            )}
           >
             Siguiente
           </Link>
         ) : (
           <span
             aria-disabled="true"
-            className={cn(baseLinkClass, "cursor-not-allowed border-line bg-background text-muted opacity-70")}
+            className={cn(
+              baseLinkClass,
+              "cursor-not-allowed border-line bg-background text-muted opacity-70",
+            )}
           >
             Siguiente
           </span>

@@ -260,32 +260,34 @@ export function AdminPagoFormulario({ socio, saldos, fechaHoy }: AdminPagoFormul
 
         {feedback && !feedback.ok ? <Alert variant="error">{feedback.message}</Alert> : null}
 
-        <dl className="grid gap-3 rounded-xl border border-line bg-background p-4 text-sm sm:grid-cols-2">
-          <div>
+        <dl className="grid gap-4 rounded-xl border border-line bg-background/60 p-4 text-sm sm:grid-cols-2 sm:p-5">
+          <div className="min-w-0">
             <dt className="font-medium text-muted">Socio</dt>
-            <dd className="text-ink">
+            <dd className="mt-0.5 break-words text-ink">
               {nombreCompletoSocio(socio)} · DNI {socio.dni}
             </dd>
           </div>
-          <div>
+          <div className="min-w-0">
             <dt className="font-medium text-muted">Fecha de pago</dt>
-            <dd className="text-ink">{formatearFecha(datosConfirmacion.fechaPago)}</dd>
+            <dd className="mt-0.5 text-ink">
+              {formatearFecha(datosConfirmacion.fechaPago)}
+            </dd>
           </div>
-          <div>
+          <div className="min-w-0">
             <dt className="font-medium text-muted">Importe recibido</dt>
-            <dd className="font-semibold text-ink">
+            <dd className="mt-0.5 font-semibold text-ink">
               {formatearMoneda(formatearCentavosAImporteDecimal(datosConfirmacion.importe))}
             </dd>
           </div>
-          <div>
+          <div className="min-w-0">
             <dt className="font-medium text-muted">Remanente sin aplicar</dt>
-            <dd className="text-ink">
+            <dd className="mt-0.5 text-ink">
               {formatearMoneda(formatearCentavosAImporteDecimal(remanenteConfirmacion))}
             </dd>
           </div>
-          <div className="sm:col-span-2">
+          <div className="min-w-0 sm:col-span-2">
             <dt className="font-medium text-muted">Observaciones</dt>
-            <dd className="break-words text-ink">
+            <dd className="mt-0.5 break-words text-ink">
               {datosConfirmacion.observaciones ?? "Sin observaciones"}
             </dd>
           </div>
@@ -327,7 +329,7 @@ export function AdminPagoFormulario({ socio, saldos, fechaHoy }: AdminPagoFormul
         <div className="space-y-1.5">
           <label
             htmlFor="confirmar-registro-pago"
-            className="flex items-start gap-2.5 text-sm text-ink"
+            className="flex min-h-11 cursor-pointer items-start gap-2.5 py-2.5 text-sm leading-5 text-ink"
           >
             <Checkbox
               ref={confirmacionRef}
@@ -483,11 +485,23 @@ export function AdminPagoFormulario({ socio, saldos, fechaHoy }: AdminPagoFormul
                   key={cuota.id}
                   className="rounded-xl border border-line bg-background/60 p-4"
                 >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="space-y-1 text-sm">
-                      <p className="font-semibold text-ink">
-                        Cuota {formatearPeriodo(cuota.periodo)}
-                      </p>
+                  <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_15rem] md:items-end md:gap-4">
+                    <div className="min-w-0 space-y-1 text-sm">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="font-semibold text-ink">
+                          Cuota {formatearPeriodo(cuota.periodo)}
+                        </p>
+                        <Badge
+                          variant={
+                            cuota.estado === "vencida"
+                              ? "danger"
+                              : "neutral"
+                          }
+                          dot
+                        >
+                          {ETIQUETAS_ESTADO_CUOTA[cuota.estado]}
+                        </Badge>
+                      </div>
                       <p className="text-muted">
                         Vence {formatearFecha(cuota.fecha_vencimiento)} · Gracia hasta{" "}
                         {formatearFecha(cuota.fecha_gracia_hasta)}
@@ -498,42 +512,38 @@ export function AdminPagoFormulario({ socio, saldos, fechaHoy }: AdminPagoFormul
                         <span className="font-semibold">{formatearMoneda(cuota.saldo)}</span>
                       </p>
                     </div>
-                    <Badge variant={cuota.estado === "pagada" ? "brand" : "neutral"}>
-                      {ETIQUETAS_ESTADO_CUOTA[cuota.estado]}
-                    </Badge>
-                  </div>
 
-                  <Field
-                    id={inputId}
-                    label={`Importe a aplicar a la cuota ${formatearPeriodo(cuota.periodo)}`}
-                    error={errorCuota}
-                    className="mt-3"
-                  >
-                    <Input
+                    <Field
                       id={inputId}
-                      name={`importe-cuota-${cuota.id}`}
-                      type="text"
-                      inputMode="decimal"
-                      autoComplete="off"
-                      placeholder={`Hasta ${formatearMoneda(cuota.saldo)}`}
-                      value={importesAplicados[cuota.id] ?? ""}
-                      onChange={(event) => {
-                        const valor = event.target.value;
-                        setImportesAplicados((previos) => ({
-                          ...previos,
-                          [cuota.id]: valor,
-                        }));
-                        setErroresAplicaciones((previos) =>
-                          previos.filter((error) => error.cuotaId !== cuota.id),
-                        );
-                        limpiarError("aplicaciones");
-                        if (feedback && !feedback.ok) setFeedback(null);
-                      }}
-                      disabled={isSubmitting}
-                      aria-invalid={errorCuota ? true : undefined}
-                      aria-describedby={errorCuota ? `${inputId}-error` : undefined}
-                    />
-                  </Field>
+                      label={`Importe a aplicar a la cuota ${formatearPeriodo(cuota.periodo)}`}
+                      error={errorCuota}
+                    >
+                      <Input
+                        id={inputId}
+                        name={`importe-cuota-${cuota.id}`}
+                        type="text"
+                        inputMode="decimal"
+                        autoComplete="off"
+                        placeholder={`Hasta ${formatearMoneda(cuota.saldo)}`}
+                        value={importesAplicados[cuota.id] ?? ""}
+                        onChange={(event) => {
+                          const valor = event.target.value;
+                          setImportesAplicados((previos) => ({
+                            ...previos,
+                            [cuota.id]: valor,
+                          }));
+                          setErroresAplicaciones((previos) =>
+                            previos.filter((error) => error.cuotaId !== cuota.id),
+                          );
+                          limpiarError("aplicaciones");
+                          if (feedback && !feedback.ok) setFeedback(null);
+                        }}
+                        disabled={isSubmitting}
+                        aria-invalid={errorCuota ? true : undefined}
+                        aria-describedby={errorCuota ? `${inputId}-error` : undefined}
+                      />
+                    </Field>
+                  </div>
                 </li>
               );
             })}
@@ -541,12 +551,12 @@ export function AdminPagoFormulario({ socio, saldos, fechaHoy }: AdminPagoFormul
         )}
       </div>
 
-      <div className="space-y-2 rounded-xl border border-line bg-background p-4">
+      <div className="space-y-3 rounded-xl border border-line bg-background/60 p-4 sm:p-5">
         <h3 className="text-sm font-semibold text-ink">Resumen del pago</h3>
-        <dl className="grid gap-2 text-sm sm:grid-cols-3">
-          <div>
+        <dl className="grid gap-3 text-sm sm:grid-cols-3">
+          <div className="min-w-0">
             <dt className="text-muted">Importe recibido</dt>
-            <dd className="font-medium text-ink">
+            <dd className="mt-0.5 font-medium text-ink">
               {resumen.importeRecibidoCentavos !== null
                 ? formatearMoneda(
                     formatearCentavosAImporteDecimal(resumen.importeRecibidoCentavos),
@@ -554,15 +564,15 @@ export function AdminPagoFormulario({ socio, saldos, fechaHoy }: AdminPagoFormul
                 : "—"}
             </dd>
           </div>
-          <div>
+          <div className="min-w-0">
             <dt className="text-muted">Total a aplicar</dt>
-            <dd className="font-medium text-ink">
+            <dd className="mt-0.5 font-medium text-ink">
               {formatearMoneda(formatearCentavosAImporteDecimal(resumen.aplicadoCentavos))}
             </dd>
           </div>
-          <div>
+          <div className="min-w-0">
             <dt className="text-muted">Remanente sin aplicar</dt>
-            <dd className="font-medium text-ink">
+            <dd className="mt-0.5 font-medium text-ink">
               {resumen.excedeImporte
                 ? "—"
                 : formatearMoneda(

@@ -192,11 +192,11 @@ describe("AdminPagoAnular", () => {
 
   it("deshabilita el formulario mientras anula y evita envíos dobles", async () => {
     const user = userEvent.setup();
-    let resolver: ((valor: Awaited<ReturnType<typeof anularPagoAction>>) => void) | null = null;
+    const resolvers: Array<(valor: Awaited<ReturnType<typeof anularPagoAction>>) => void> = [];
     anularMock.mockImplementation(
       () =>
-        new Promise((resolve) => {
-          resolver = resolve;
+        new Promise<Awaited<ReturnType<typeof anularPagoAction>>>((resolve) => {
+          resolvers.push(resolve);
         }),
     );
     render(<AdminPagoAnular pagoId={PAGO_ID} />);
@@ -217,7 +217,7 @@ describe("AdminPagoAnular", () => {
     await user.click(screen.getByRole("button", { name: "Anulando pago..." }));
     expect(anularMock).toHaveBeenCalledTimes(1);
 
-    resolver?.({ ok: false, message: "El pago ya está anulado." });
+    resolvers[0]?.({ ok: false, message: "El pago ya está anulado." });
 
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Confirmar anulación" })).toBeEnabled(),

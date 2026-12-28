@@ -108,7 +108,7 @@ const SALDOS = {
       saldo: "3200.00",
       fecha_vencimiento: "2026-12-10",
       fecha_gracia_hasta: "2026-12-15",
-      estado: "parcial",
+      estado: "vencida",
     },
   ],
   pagos: [

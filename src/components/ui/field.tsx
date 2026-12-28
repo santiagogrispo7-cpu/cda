@@ -19,16 +19,16 @@ export function Field({ id, label, error, hint, action, className, children }: F
   const hintId = hint && !error ? `${id}-hint` : undefined;
 
   return (
-    <div className={cn("space-y-2", className)}>
+    <div className={cn("min-w-0 space-y-1.5", className)}>
       <div className="flex items-baseline justify-between gap-3">
-        <label htmlFor={id} className="block text-sm font-medium text-ink">
+        <label htmlFor={id} className="block text-sm leading-snug font-medium text-ink">
           {label}
         </label>
         {action}
       </div>
       {children}
       {hintId ? (
-        <p id={hintId} className="text-sm text-muted">
+        <p id={hintId} className="text-xs leading-5 text-muted sm:text-sm">
           {hint}
         </p>
       ) : null}
@@ -52,7 +52,7 @@ export function Field({ id, label, error, hint, action, className, children }: F
               strokeLinecap="round"
             />
           </svg>
-          <span>{error}</span>
+          <span className="min-w-0">{error}</span>
         </p>
       ) : null}
     </div>

@@ -2,11 +2,23 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { AdminFinanzasShell } from "@/components/layout/admin-finanzas-shell";
 import { Alert } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
+import { Badge, type BadgeVariant } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ButtonLink } from "@/components/ui/button-link";
+import { EmptyState } from "@/components/ui/empty-state";
+import { FilterForm } from "@/components/ui/filter-form";
 import { Input } from "@/components/ui/input";
 import { PaginationNav } from "@/components/ui/pagination";
 import { Select } from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHeadCell,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { TextLink } from "@/components/ui/text-link";
 import {
   ETIQUETAS_ESTADO_CUOTA,
@@ -22,7 +34,7 @@ import { formatearFecha } from "@/lib/formatting/fecha";
 import { formatearMoneda } from "@/lib/formatting/moneda";
 import { formatearPeriodo } from "@/lib/formatting/periodo";
 import { createClient } from "@/lib/supabase/server";
-import { ESTADOS_CUOTA, actualizacionVencidasSchema } from "@/types/cuotas";
+import { ESTADOS_CUOTA, actualizacionVencidasSchema, type EstadoCuota } from "@/types/cuotas";
 
 export const metadata: Metadata = {
   title: "Cuotas",
@@ -34,6 +46,12 @@ type CuotasPageProps = {
 
 function tieneFiltrosActivos(filtros: FiltrosCuotas): boolean {
   return Boolean(filtros.busqueda || filtros.periodo || filtros.estado || filtros.socioId);
+}
+
+function varianteEstadoCuota(estado: EstadoCuota): BadgeVariant {
+  if (estado === "pagada") return "success";
+  if (estado === "vencida") return "danger";
+  return "neutral";
 }
 
 export default async function CuotasPage({ searchParams }: CuotasPageProps = {}) {
@@ -87,16 +105,14 @@ export default async function CuotasPage({ searchParams }: CuotasPageProps = {})
       seccion="cuotas"
       titulo="Cuotas"
       descripcion="Consultá las cuotas de los socios por período y estado, y accedé al historial de cada una."
-      acciones={<TextLink href="/admin/socios/pagos/nuevo">Registrar pago</TextLink>}
+      acciones={
+        <ButtonLink href="/admin/socios/pagos/nuevo">Registrar pago</ButtonLink>
+      }
     >
-      <form
-        method="get"
-        action="/admin/socios/cuotas"
-        className="rounded-2xl border border-line bg-surface p-4 shadow-card sm:p-5"
-      >
+      <FilterForm method="get" action="/admin/socios/cuotas">
         {filtros.socioId ? <input type="hidden" name="socioId" value={filtros.socioId} /> : null}
         <div className="grid gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto] md:items-end">
-          <div className="space-y-1.5">
+          <div className="min-w-0 space-y-1.5">
             <label htmlFor="q" className="block text-sm font-medium text-ink">
               Buscar socio
             </label>
@@ -110,7 +126,7 @@ export default async function CuotasPage({ searchParams }: CuotasPageProps = {})
             />
           </div>
 
-          <div className="space-y-1.5">
+          <div className="min-w-0 space-y-1.5">
             <label htmlFor="periodo" className="block text-sm font-medium text-ink">
               Período
             </label>
@@ -122,7 +138,7 @@ export default async function CuotasPage({ searchParams }: CuotasPageProps = {})
             />
           </div>
 
-          <div className="space-y-1.5">
+          <div className="min-w-0 space-y-1.5">
             <label htmlFor="estado" className="block text-sm font-medium text-ink">
               Estado
             </label>
@@ -139,20 +155,18 @@ export default async function CuotasPage({ searchParams }: CuotasPageProps = {})
           <div className="flex flex-wrap items-center gap-2 md:justify-end">
             <Button type="submit">Filtrar</Button>
             {hayFiltros ? (
-              <TextLink href="/admin/socios/cuotas" className="inline-flex h-11 items-center px-2">
+              <ButtonLink href="/admin/socios/cuotas" variant="ghost">
                 Limpiar
-              </TextLink>
+              </ButtonLink>
             ) : null}
           </div>
         </div>
-      </form>
+      </FilterForm>
 
       {filtros.socioId ? (
         <Alert variant="info">
           Mostrando solo las cuotas del socio seleccionado.{" "}
-          <TextLink
-            href={construirUrlCuotas({ ...filtros, socioId: null, pagina: 1 })}
-          >
+          <TextLink href={construirUrlCuotas({ ...filtros, socioId: null, pagina: 1 })}>
             Quitar filtro de socio
           </TextLink>
         </Alert>
@@ -163,80 +177,69 @@ export default async function CuotasPage({ searchParams }: CuotasPageProps = {})
           No pudimos cargar las cuotas. Intentá nuevamente en unos minutos.
         </Alert>
       ) : cuotas.length === 0 ? (
-        <Alert variant="info" title="Sin cuotas">
-          {hayFiltros
-            ? "No hay cuotas que coincidan con los filtros seleccionados."
-            : "Todavía no se generaron cuotas."}
-        </Alert>
+        <EmptyState
+          title="Sin cuotas"
+          description={
+            hayFiltros
+              ? "No hay cuotas que coincidan con los filtros seleccionados."
+              : "Todavía no se generaron cuotas."
+          }
+        />
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-line bg-surface shadow-card">
-          <table className="w-full min-w-[860px] border-collapse text-left text-sm">
+        <TableContainer>
+          <Table className="min-w-[860px]">
             <caption className="sr-only">Listado de cuotas sociales</caption>
-            <thead className="border-b border-line bg-background/70 text-xs tracking-wide text-muted uppercase">
+            <TableHeader>
               <tr>
-                <th scope="col" className="px-4 py-3 font-semibold sm:px-6">
-                  Socio
-                </th>
-                <th scope="col" className="px-4 py-3 font-semibold">
-                  Período
-                </th>
-                <th scope="col" className="px-4 py-3 font-semibold">
-                  Importe
-                </th>
-                <th scope="col" className="px-4 py-3 font-semibold">
-                  Pagado
-                </th>
-                <th scope="col" className="px-4 py-3 font-semibold">
-                  Saldo pendiente
-                </th>
-                <th scope="col" className="px-4 py-3 font-semibold">
-                  Vencimiento
-                </th>
-                <th scope="col" className="px-4 py-3 font-semibold">
-                  Estado
-                </th>
-                <th scope="col" className="px-4 py-3 font-semibold sm:px-6">
+                <TableHeadCell>Socio</TableHeadCell>
+                <TableHeadCell>Período</TableHeadCell>
+                <TableHeadCell>Importe</TableHeadCell>
+                <TableHeadCell>Pagado</TableHeadCell>
+                <TableHeadCell>Saldo pendiente</TableHeadCell>
+                <TableHeadCell>Vencimiento</TableHeadCell>
+                <TableHeadCell>Estado</TableHeadCell>
+                <TableHeadCell>
                   <span className="sr-only">Acciones</span>
-                </th>
+                </TableHeadCell>
               </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
+            </TableHeader>
+            <TableBody>
               {cuotas.map((cuota) => (
-                <tr key={cuota.id} className="align-middle hover:bg-background/60">
-                  <td className="px-4 py-3.5 sm:px-6">
+                <TableRow key={cuota.id}>
+                  <TableCell>
                     <TextLink href={`/admin/socios/${cuota.socioId}`}>
                       {cuota.socio.nombre} {cuota.socio.apellido}
                     </TextLink>
                     <span className="mt-0.5 block text-xs text-muted">DNI {cuota.socio.dni}</span>
-                  </td>
-                  <td className="px-4 py-3.5 whitespace-nowrap text-ink">
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap">
                     {formatearPeriodo(cuota.periodo)}
-                  </td>
-                  <td className="px-4 py-3.5 whitespace-nowrap text-ink">
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap">
                     {formatearMoneda(cuota.importe)}
-                  </td>
-                  <td className="px-4 py-3.5 whitespace-nowrap text-ink">
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap">
                     {formatearMoneda(cuota.pagado)}
-                  </td>
-                  <td className="px-4 py-3.5 whitespace-nowrap font-medium text-ink">
+                  </TableCell>
+                  <TableCell className="font-medium whitespace-nowrap">
                     {formatearMoneda(cuota.saldo)}
-                  </td>
-                  <td className="px-4 py-3.5 whitespace-nowrap text-ink">
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap">
                     {formatearFecha(cuota.fechaVencimiento)}
-                  </td>
-                  <td className="px-4 py-3.5">
-                    <Badge variant={cuota.estado === "pagada" ? "brand" : "neutral"}>
+                  </TableCell>
+                  <TableCell>
+                    <Badge variant={varianteEstadoCuota(cuota.estado)} dot>
                       {etiquetaEstadoCuota(cuota.estado)}
                     </Badge>
-                  </td>
-                  <td className="px-4 py-3.5 text-right whitespace-nowrap sm:px-6">
+                  </TableCell>
+                  <TableCell className="text-right whitespace-nowrap">
                     <TextLink href={`/admin/socios/cuotas/${cuota.id}`}>Ver historial</TextLink>
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
-        </div>
+            </TableBody>
+          </Table>
+        </TableContainer>
       )}
 
       {!hayError && totalPaginas > 1 ? (

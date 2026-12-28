@@ -62,7 +62,7 @@ const CUOTA_1: CuotaSaldo = {
   saldo: "4000.00",
   fecha_vencimiento: "2026-11-10",
   fecha_gracia_hasta: "2026-11-15",
-  estado: "parcial",
+  estado: "vencida",
 };
 
 const CUOTA_2: CuotaSaldo = {

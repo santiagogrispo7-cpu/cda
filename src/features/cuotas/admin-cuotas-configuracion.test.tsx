@@ -179,12 +179,13 @@ describe("AdminCuotasConfiguracion", () => {
 
   it("deshabilita el botón mientras guarda el importe y evita envíos dobles", async () => {
     const user = userEvent.setup();
-    let resolver: ((valor: Awaited<ReturnType<typeof configurarImporteCuotaAction>>) => void) | null =
-      null;
+    const resolvers: Array<
+      (valor: Awaited<ReturnType<typeof configurarImporteCuotaAction>>) => void
+    > = [];
     configurarMock.mockImplementation(
       () =>
-        new Promise((resolve) => {
-          resolver = resolve;
+        new Promise<Awaited<ReturnType<typeof configurarImporteCuotaAction>>>((resolve) => {
+          resolvers.push(resolve);
         }),
     );
     renderizar();
@@ -197,7 +198,7 @@ describe("AdminCuotasConfiguracion", () => {
     expect(screen.getByLabelText("Nuevo importe mensual")).toBeDisabled();
     expect(configurarMock).toHaveBeenCalledTimes(1);
 
-    resolver?.({
+    resolvers[0]?.({
       ok: true,
       message: "Importe mensual actualizado.",
       configuracion: { importe_mensual: "5200.50", actualizado_en: "2026-12-25T10:00:00.000Z" },
@@ -281,12 +282,13 @@ describe("AdminCuotasConfiguracion", () => {
 
   it("deshabilita la generación mientras está en curso y evita envíos dobles", async () => {
     const user = userEvent.setup();
-    let resolver: ((valor: Awaited<ReturnType<typeof generarCuotasMensualesAction>>) => void) | null =
-      null;
+    const resolvers: Array<
+      (valor: Awaited<ReturnType<typeof generarCuotasMensualesAction>>) => void
+    > = [];
     generarMock.mockImplementation(
       () =>
-        new Promise((resolve) => {
-          resolver = resolve;
+        new Promise<Awaited<ReturnType<typeof generarCuotasMensualesAction>>>((resolve) => {
+          resolvers.push(resolve);
         }),
     );
     renderizar();
@@ -297,7 +299,7 @@ describe("AdminCuotasConfiguracion", () => {
     expect(screen.getByLabelText("Período")).toBeDisabled();
     expect(generarMock).toHaveBeenCalledTimes(1);
 
-    resolver?.({
+    resolvers[0]?.({
       ok: true,
       message: "Cuotas de 12/2026 procesadas: 0 generadas y 10 ya existentes.",
       generacion: { ...GENERACION, generadas: 0, existentes: 10 },

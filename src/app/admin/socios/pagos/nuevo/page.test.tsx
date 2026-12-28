@@ -63,7 +63,10 @@ function getMockTablesNuevo(): Record<string, RespuestaSupabase[]> {
   };
 }
 
-function mockPagoNuevoSetup(role: string, extra?: Record<string, RespuestaSupabase[]>) {
+function mockPagoNuevoSetup(
+  role: string,
+  extra?: Record<string, RespuestaSupabase | RespuestaSupabase[]>,
+) {
   const baseTables = getMockTablesNuevo();
   const tablas: Record<string, RespuestaSupabase[]> = {
     socios: baseTables.socios,
@@ -78,7 +81,7 @@ function mockPagoNuevoSetup(role: string, extra?: Record<string, RespuestaSupaba
 
   return mockPaginaAdmin({
     role,
-    rpc: (_nombre: string, _parametros: Record<string, unknown>) => {
+    rpc: (_nombre: string, _parametros?: Record<string, unknown>) => {
       return { data: null, error: null };
     },
     tablas,
@@ -99,7 +102,7 @@ describe("PagoNuevoPage", () => {
   it("muestra formulario de búsqueda inicial para el rol admin_general", async () => {
     const { getClaims } = mockPagoNuevoSetup("admin_general");
 
-    render(await NuevoPagoPage({ params: Promise.resolve({}) }));
+    render(await NuevoPagoPage({ searchParams: Promise.resolve({}) }));
 
     const mainContent = screen.getByRole("main");
     expect(mainContent).toBeInTheDocument();
@@ -109,36 +112,58 @@ describe("PagoNuevoPage", () => {
     expect(within(mainContent).getByText("Buscar socios")).toBeInTheDocument();
 
     // Mensaje de bienvenida
-    expect(within(mainContent).getByText("Ingresá nombre, apellido o DNI para buscar al socio y registrar un pago.")).toBeInTheDocument();
+    expect(
+      within(mainContent).getByText(
+        "Ingresá nombre, apellido o DNI para buscar al socio y registrar un pago.",
+      ),
+    ).toBeInTheDocument();
 
     expect(getClaims).toHaveBeenCalledTimes(1);
   });
 
   it("muestra socio activo disponible cuando se busca", async () => {
-    const { getClaims } = mockPagoNuevoSetup("admin_general");
+    const { getClaims, from } = mockPagoNuevoSetup("admin_general");
 
-    render(await NuevoPagoPage({ params: Promise.resolve({}) }));
+    render(await NuevoPagoPage({ searchParams: Promise.resolve({}) }));
 
     const mainContent = screen.getByRole("main");
     expect(mainContent).toBeInTheDocument();
 
     // El formulario debe estar presente para registar un pago
     expect(within(mainContent).getByLabelText("Buscar socio")).toBeInTheDocument();
+    expect(within(mainContent).getByRole("button", { name: "Buscar socios" })).toBeInTheDocument();
 
     expect(getClaims).toHaveBeenCalledTimes(1);
+    expect(from).not.toHaveBeenCalled();
   });
 
   it("muestra formulario con parámetro de búsqueda q", async () => {
-    const { getClaims } = mockPagoNuevoSetup("admin_general");
+    const { getClaims, from } = mockPagoNuevoSetup("admin_general", {
+      socios: [
+        { data: [{ id: SOCIO_ID }], error: null },
+        { data: [SOCIO_ANA], error: null },
+      ],
+    });
 
-    render(await NuevoPagoPage({ params: Promise.resolve({ q: "Ana" }) }));
+    render(await NuevoPagoPage({ searchParams: Promise.resolve({ q: "Ana" }) }));
 
     const mainContent = screen.getByRole("main");
     expect(mainContent).toBeInTheDocument();
 
     // El formulario debe seguir presente
     expect(within(mainContent).getByLabelText("Buscar socio")).toBeInTheDocument();
+    expect(
+      within(mainContent).getByText("Resultados para “Ana”. Seleccioná el socio para continuar."),
+    ).toBeInTheDocument();
+    expect(within(mainContent).getByText("Ana Pérez")).toBeInTheDocument();
+    expect(within(mainContent).getByRole("link", { name: "Seleccionar socio" })).toHaveAttribute(
+      "href",
+      `/admin/socios/pagos/nuevo?socioId=${SOCIO_ID}`,
+    );
 
     expect(getClaims).toHaveBeenCalledTimes(1);
+    expect(from).toHaveBeenCalledTimes(2);
+    expect(from).toHaveBeenNthCalledWith(1, "socios");
+    expect(from).toHaveBeenNthCalledWith(2, "socios");
   });
 });

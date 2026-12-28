@@ -42,7 +42,7 @@ const CUOTA_1: CuotaSaldo = {
   saldo: "4000.00",
   fecha_vencimiento: "2026-11-10",
   fecha_gracia_hasta: "2026-11-15",
-  estado: "parcial",
+  estado: "vencida",
 };
 
 const CUOTA_2: CuotaSaldo = {
@@ -138,7 +138,7 @@ describe("AdminPagoAplicar", () => {
     expect(screen.getByText("Cuota 12/2026")).toBeInTheDocument();
     expect(screen.getByLabelText("Importe a aplicar a la cuota 11/2026")).toBeInTheDocument();
     expect(screen.getByLabelText("Importe a aplicar a la cuota 12/2026")).toBeInTheDocument();
-    expect(screen.getByText("Parcial")).toBeInTheDocument();
+    expect(screen.getByText("Vencida")).toBeInTheDocument();
     expect(screen.getByText("Pendiente")).toBeInTheDocument();
     expect(seccionResumen().getAllByText(textoMoneda("3000.00"))).toHaveLength(2);
     expect(seccionResumen().getByText(textoMoneda("0.00"))).toBeInTheDocument();
@@ -287,11 +287,11 @@ describe("AdminPagoAplicar", () => {
 
   it("deshabilita el formulario mientras aplica y evita envíos dobles", async () => {
     const user = userEvent.setup();
-    let resolver: ((valor: Awaited<ReturnType<typeof aplicarPagoAction>>) => void) | null = null;
+    const resolvers: Array<(valor: Awaited<ReturnType<typeof aplicarPagoAction>>) => void> = [];
     aplicarMock.mockImplementation(
       () =>
-        new Promise((resolve) => {
-          resolver = resolve;
+        new Promise<Awaited<ReturnType<typeof aplicarPagoAction>>>((resolve) => {
+          resolvers.push(resolve);
         }),
     );
     renderizar();
@@ -310,7 +310,7 @@ describe("AdminPagoAplicar", () => {
     await user.click(screen.getByRole("button", { name: "Aplicando pago..." }));
     expect(aplicarMock).toHaveBeenCalledTimes(1);
 
-    resolver?.({
+    resolvers[0]?.({
       ok: false,
       message: "El pago ya no tiene saldo disponible.",
     });

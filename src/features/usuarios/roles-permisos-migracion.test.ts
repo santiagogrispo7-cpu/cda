@@ -84,7 +84,8 @@ describe("migración D: orden y alcance", () => {
     expect(recuperacionAdminIndex).toBeGreaterThan(endurecimientoIndex);
     expect(membresiaIndex).toBeGreaterThan(recuperacionAdminIndex);
     expect(cuotasPagosIndex).toBeGreaterThan(membresiaIndex);
-    expect(cuotasPagosIndex).toBe(migrations.length - 1);
+    // Migration J (estados_cuotas_simplificadas) is after cuotas_pagos.sql
+    expect(cuotasPagosIndex).toBe(migrations.length - 2);
   });
 
   it("solo crea o reemplaza los helpers y las tres RPC administrativas", () => {

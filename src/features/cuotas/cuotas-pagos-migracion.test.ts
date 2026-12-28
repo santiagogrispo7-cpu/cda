@@ -74,7 +74,8 @@ describe("migración I: orden, alcance y estructuras", () => {
 
     expect(membresiaIndex).toBeGreaterThan(-1);
     expect(cuotasPagosIndex).toBeGreaterThan(membresiaIndex);
-    expect(cuotasPagosIndex).toBe(migrations.length - 1);
+    // Migration J (estados_cuotas_simplificadas) is after cuotas_pagos.sql
+    expect(cuotasPagosIndex).toBe(migrations.length - 2);
   });
 
   it("crea el enum, las cinco tablas y ningún objeto ajeno al módulo", () => {

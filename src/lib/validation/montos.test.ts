@@ -8,6 +8,7 @@ import {
   centavosAImporteNumericoRpc,
   formatearCentavosAImporteDecimal,
   importeDecimalSchema,
+  importeDecimalTablaSchema,
   importeMonetarioInputSchema,
   parsearImporteACentavos,
 } from "./montos";
@@ -108,6 +109,38 @@ describe("schemas de importes", () => {
 
     for (const invalido of ["5200", "01.00", "1.5", "1,00", 5200]) {
       expect(importeDecimalSchema.safeParse(invalido).success).toBe(false);
+    }
+  });
+
+  it("importeDecimalTablaSchema normaliza importes de columnas numeric de PostgREST", () => {
+    expect(importeDecimalTablaSchema.parse("0.00")).toBe("0.00");
+    expect(importeDecimalTablaSchema.parse("5200.50")).toBe("5200.50");
+    expect(importeDecimalTablaSchema.parse(5200)).toBe("5200.00");
+    expect(importeDecimalTablaSchema.parse(5200.5)).toBe("5200.50");
+    expect(importeDecimalTablaSchema.parse(0)).toBe("0.00");
+    expect(importeDecimalTablaSchema.parse(0.25)).toBe("0.25");
+    expect(importeDecimalTablaSchema.parse(9999999999.99)).toBe("9999999999.99");
+  });
+
+  it("importeDecimalTablaSchema rechaza formatos o rangos inválidos", () => {
+    for (const invalido of [
+      "5200",
+      "01.00",
+      "1.5",
+      "1,00",
+      "",
+      "10000000000.00",
+      -1,
+      -0.5,
+      1.234,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+      10_000_000_000,
+      null,
+      undefined,
+    ]) {
+      expect(importeDecimalTablaSchema.safeParse(invalido).success).toBe(false);
     }
   });
 });

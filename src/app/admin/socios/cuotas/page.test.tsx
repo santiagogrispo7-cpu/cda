@@ -61,7 +61,7 @@ function filaCuota(
   periodo: string,
   campos: {
     socioId?: string;
-    importe?: string;
+    importe?: string | number;
     estado?: string;
   } = {},
 ) {
@@ -222,14 +222,14 @@ describe("CuotasPage", () => {
       expect(parcial.getByText(textoMoneda("5000.00"))).toBeInTheDocument();
       expect(parcial.getByText(textoMoneda("1500.25"))).toBeInTheDocument();
       expect(parcial.getByText(textoMoneda("3499.75"))).toBeInTheDocument();
-      expect(parcial.getByText("Parcial")).toBeInTheDocument();
+      expect(parcial.getByText("Vencida")).toBeInTheDocument();
 
       const filaPagada = screen.getByText(formatearPeriodo("2026-10")).closest("tr");
       expect(filaPagada).not.toBeNull();
       const pagada = within(filaPagada as HTMLElement);
       expect(pagada.getAllByText(textoMoneda("3000.00"))).toHaveLength(2);
       expect(pagada.getByText(textoMoneda("0.00"))).toBeInTheDocument();
-      expect(pagada.getByText("Pagada")).toBeInTheDocument();
+      expect(pagada.getByText("Paga")).toBeInTheDocument();
 
       expect(screen.getByText("Página 1 de 3")).toBeInTheDocument();
       expect(screen.getByRole("link", { name: "Siguiente" })).toHaveAttribute(
@@ -239,6 +239,36 @@ describe("CuotasPage", () => {
       expect(screen.queryByRole("link", { name: "Anterior" })).not.toBeInTheDocument();
     },
   );
+
+  it("muestra cuotas con importes numéricos devueltos por PostgREST", async () => {
+    mockCuotas({
+      role: "admin_general",
+      tablas: {
+        cuotas: [
+          {
+            data: [filaCuota(CUOTA_PENDIENTE_ID, "2026-11", { importe: 25000 })],
+            error: null,
+            count: 1,
+          },
+        ],
+        socios: [{ data: [SOCIO_ANA], error: null }],
+        pago_aplicaciones: [
+          {
+            data: [{ cuota_id: CUOTA_PENDIENTE_ID, importe: 2500.5 }],
+            error: null,
+          },
+        ],
+      },
+    });
+
+    render(await CuotasPage());
+
+    const mainContent = screen.getByRole("main");
+    expect(mainContent).toHaveTextContent(/25\.000,00/);
+    expect(mainContent).toHaveTextContent(/2\.500,50/);
+    expect(mainContent).toHaveTextContent(/22\.499,50/);
+    expect(mainContent).not.toHaveTextContent("No pudimos cargar las cuotas.");
+  });
 
   it("aplica filtros válidos, muestra el aviso de socio y conserva filtros en la paginación", async () => {
     const { from, consultas } = mockCuotas({

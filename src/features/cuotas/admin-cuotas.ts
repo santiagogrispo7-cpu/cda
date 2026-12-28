@@ -7,7 +7,7 @@ import { calcularTotalPaginas, interpretarPagina, rangoPagina } from "@/lib/pagi
 import { idUuidSchema } from "@/lib/validation/identificadores";
 import {
   formatearCentavosAImporteDecimal,
-  importeDecimalSchema,
+  importeDecimalTablaSchema,
   parsearImporteACentavos,
 } from "@/lib/validation/montos";
 import { periodoSchema } from "@/lib/validation/periodos";
@@ -49,8 +49,7 @@ export const COLUMNAS_CONFIGURACION_CUOTA =
 
 export const ETIQUETAS_ESTADO_CUOTA: Readonly<Record<EstadoCuota, string>> = Object.freeze({
   pendiente: "Pendiente",
-  parcial: "Parcial",
-  pagada: "Pagada",
+  pagada: "Paga",
   vencida: "Vencida",
 });
 
@@ -123,9 +122,9 @@ export type ResultadoDetalleCuota =
   | { ok: false; motivo: "no_encontrado" | "error" };
 
 export type ConfiguracionCuotaAdmin = {
-  importe_mensual: string;
-  actualizado_en: string;
-  actualizado_por: string | null;
+  importeMensual: string;
+  actualizadoEn: string;
+  actualizadoPor: string | null;
 };
 
 export type ResultadoConfiguracionCuotaAdmin =
@@ -134,27 +133,18 @@ export type ResultadoConfiguracionCuotaAdmin =
 
 const aplicacionCuotaFilaSchema = z.object({
   cuota_id: z.string().min(1),
-  importe: importeDecimalSchema,
+  importe: importeDecimalTablaSchema,
 });
 
 const pagoReferenciaSchema = z.object({
   id: z.string().min(1),
-  importe: importeDecimalSchema,
+  importe: importeDecimalTablaSchema,
   fecha_pago: z.string().min(1),
   anulado_en: z.string().nullable(),
 });
 
 const configuracionCuotaAdminSchema = z.object({
-  importe_mensual: z
-    .union([z.string(), z.number()])
-    .refine(
-      (val) => {
-        if (typeof val === "number") return true;
-        if (typeof val === "string") return /^\d+(\.\d{1,2})?$/.test(val);
-        return false;
-      },
-      "El importe mensual debe ser un número decimal positivo"
-    ),
+  importe_mensual: importeDecimalTablaSchema,
   actualizado_en: z
     .union([z.string(), z.number()])
     .transform((val) => (typeof val === "number" ? new Date(val).toISOString() : String(val))),
@@ -581,14 +571,8 @@ export async function obtenerConfiguracionCuotaAdmin(
   const parsed = configuracionCuotaAdminSchema.safeParse(data);
   if (!parsed.success) {
     console.error("La configuración de cuotas devolvió un formato inesperado.");
-    console.error("ERROR ZOD - issues:", parsed.error.issues.map(i => ({path: i.path, expected: i.expected, received: typeof i.received, message: i.message})));
-    console.error("ERROR ZOD - data type:", typeof data, "data keys:", data ? Object.keys(data) : "null");
     return { ok: false };
   }
-
-  const importeMensual = typeof parsed.data.importe_mensual === "number"
-      ? String(parsed.data.importe_mensual)
-      : parsed.data.importe_mensual;
 
   const actualizadoPor = typeof parsed.data.actualizado_por === "number"
       ? String(parsed.data.actualizado_por)
@@ -597,9 +581,9 @@ export async function obtenerConfiguracionCuotaAdmin(
   return {
     ok: true,
     configuracion: {
-      importe_mensual: importeMensual,
-      actualizado_en: parsed.data.actualizado_en,
-      actualizado_por: actualizadoPor,
+      importeMensual: parsed.data.importe_mensual,
+      actualizadoEn: parsed.data.actualizado_en,
+      actualizadoPor,
     },
   };
 }

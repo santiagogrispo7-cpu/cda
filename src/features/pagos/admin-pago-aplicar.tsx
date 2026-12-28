@@ -151,11 +151,23 @@ export function AdminPagoAplicar({
           const inputId = `aplicar-pago-cuota-${cuota.id}`;
           return (
             <li key={cuota.id} className="rounded-xl border border-line bg-background/60 p-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="space-y-1 text-sm">
-                  <p className="font-semibold text-ink">
-                    Cuota {formatearPeriodo(cuota.periodo)}
-                  </p>
+              <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_15rem] md:items-end md:gap-4">
+                <div className="min-w-0 space-y-1 text-sm">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="font-semibold text-ink">
+                      Cuota {formatearPeriodo(cuota.periodo)}
+                    </p>
+                    <Badge
+                      variant={
+                        cuota.estado === "vencida"
+                          ? "danger"
+                          : "neutral"
+                      }
+                      dot
+                    >
+                      {ETIQUETAS_ESTADO_CUOTA[cuota.estado]}
+                    </Badge>
+                  </div>
                   <p className="text-muted">
                     Vence {formatearFecha(cuota.fecha_vencimiento)} · Gracia hasta{" "}
                     {formatearFecha(cuota.fecha_gracia_hasta)}
@@ -166,63 +178,59 @@ export function AdminPagoAplicar({
                     <span className="font-semibold">{formatearMoneda(cuota.saldo)}</span>
                   </p>
                 </div>
-                <Badge variant={cuota.estado === "pagada" ? "brand" : "neutral"}>
-                  {ETIQUETAS_ESTADO_CUOTA[cuota.estado]}
-                </Badge>
-              </div>
 
-              <Field
-                id={inputId}
-                label={`Importe a aplicar a la cuota ${formatearPeriodo(cuota.periodo)}`}
-                error={errorCuota}
-                className="mt-3"
-              >
-                <Input
+                <Field
                   id={inputId}
-                  name={`importe-cuota-${cuota.id}`}
-                  type="text"
-                  inputMode="decimal"
-                  autoComplete="off"
-                  placeholder={`Hasta ${formatearMoneda(cuota.saldo)}`}
-                  value={importesAplicados[cuota.id] ?? ""}
-                  onChange={(event) => {
-                    const valor = event.target.value;
-                    setImportesAplicados((previos) => ({
-                      ...previos,
-                      [cuota.id]: valor,
-                    }));
-                    setErroresAplicaciones((previos) =>
-                      previos.filter((error) => error.cuotaId !== cuota.id),
-                    );
-                    if (errorAplicaciones) setErrorAplicaciones(undefined);
-                    if (feedback && !feedback.ok) setFeedback(null);
-                  }}
-                  disabled={isSubmitting}
-                  aria-invalid={errorCuota ? true : undefined}
-                  aria-describedby={errorCuota ? `${inputId}-error` : undefined}
-                />
-              </Field>
+                  label={`Importe a aplicar a la cuota ${formatearPeriodo(cuota.periodo)}`}
+                  error={errorCuota}
+                >
+                  <Input
+                    id={inputId}
+                    name={`importe-cuota-${cuota.id}`}
+                    type="text"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    placeholder={`Hasta ${formatearMoneda(cuota.saldo)}`}
+                    value={importesAplicados[cuota.id] ?? ""}
+                    onChange={(event) => {
+                      const valor = event.target.value;
+                      setImportesAplicados((previos) => ({
+                        ...previos,
+                        [cuota.id]: valor,
+                      }));
+                      setErroresAplicaciones((previos) =>
+                        previos.filter((error) => error.cuotaId !== cuota.id),
+                      );
+                      if (errorAplicaciones) setErrorAplicaciones(undefined);
+                      if (feedback && !feedback.ok) setFeedback(null);
+                    }}
+                    disabled={isSubmitting}
+                    aria-invalid={errorCuota ? true : undefined}
+                    aria-describedby={errorCuota ? `${inputId}-error` : undefined}
+                  />
+                </Field>
+              </div>
             </li>
           );
         })}
       </ul>
 
-      <div className="space-y-2 rounded-xl border border-line bg-background p-4">
+      <div className="space-y-3 rounded-xl border border-line bg-background/60 p-4 sm:p-5">
         <h3 className="text-sm font-semibold text-ink">Resumen de la aplicación</h3>
-        <dl className="grid gap-2 text-sm sm:grid-cols-3">
-          <div>
+        <dl className="grid gap-3 text-sm sm:grid-cols-3">
+          <div className="min-w-0">
             <dt className="text-muted">Saldo disponible del pago</dt>
-            <dd className="font-medium text-ink">{formatearMoneda(saldoDisponible)}</dd>
+            <dd className="mt-0.5 font-medium text-ink">{formatearMoneda(saldoDisponible)}</dd>
           </div>
-          <div>
+          <div className="min-w-0">
             <dt className="text-muted">Total a aplicar</dt>
-            <dd className="font-medium text-ink">
+            <dd className="mt-0.5 font-medium text-ink">
               {formatearMoneda(formatearCentavosAImporteDecimal(resumen.aplicadoCentavos))}
             </dd>
           </div>
-          <div>
+          <div className="min-w-0">
             <dt className="text-muted">Saldo restante del pago</dt>
-            <dd className="font-medium text-ink">
+            <dd className="mt-0.5 font-medium text-ink">
               {resumen.excedeImporte
                 ? "—"
                 : formatearMoneda(
@@ -243,7 +251,7 @@ export function AdminPagoAplicar({
       <div className="space-y-1.5">
         <label
           htmlFor="confirmar-aplicacion-pago"
-          className="flex items-start gap-2.5 text-sm text-ink"
+          className="flex min-h-11 cursor-pointer items-start gap-2.5 py-2.5 text-sm leading-5 text-ink"
         >
           <Checkbox
             ref={checkboxRef}

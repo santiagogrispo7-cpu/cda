@@ -216,7 +216,8 @@ export async function consultarSaldosSocio(
 
 /**
  * Materializa como `vencida` toda cuota impaga cuyo plazo de gracia ya expiró.
- * Las cuotas con pagos parciales conservan el estado `parcial`.
+ * Las cuotas con saldo pendiente (incluyendo las antes clasificadas como "parcial")
+ * que hayan superado la fecha de gracia pasan a estado `vencida`.
  */
 export async function actualizarCuotasVencidas(): Promise<
   ResultadoServicio<ActualizacionVencidas>

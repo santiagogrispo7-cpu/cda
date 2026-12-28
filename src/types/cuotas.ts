@@ -1,10 +1,10 @@
 import { z } from "zod";
 import { idRegistroSchema } from "@/lib/validation/identificadores";
 import { fechaISOOutputSchema } from "@/lib/validation/fechas";
-import { importeDecimalSchema } from "@/lib/validation/montos";
+import { importeDecimalSchema, importeDecimalTablaSchema } from "@/lib/validation/montos";
 import { periodoSchema } from "@/lib/validation/periodos";
 
-export const ESTADOS_CUOTA = ["pendiente", "parcial", "pagada", "vencida"] as const;
+export const ESTADOS_CUOTA = ["pagada", "vencida", "pendiente"] as const;
 
 export const estadoCuotaSchema = z.enum(ESTADOS_CUOTA);
 
@@ -32,7 +32,7 @@ export const cuotaSchema = z.object({
   id: z.string().min(1),
   socio_id: z.string().min(1),
   periodo: periodoSchema,
-  importe: importeDecimalSchema,
+  importe: importeDecimalTablaSchema,
   fecha_vencimiento: fechaISOOutputSchema,
   fecha_gracia_hasta: fechaISOOutputSchema,
   estado: estadoCuotaSchema,

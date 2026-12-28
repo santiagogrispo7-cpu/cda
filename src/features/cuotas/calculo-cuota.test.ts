@@ -62,7 +62,26 @@ describe("calcularEstadoCuota", () => {
     ).toBe("vencida");
   });
 
-  it("mantiene parcial un pago incompleto aunque la cuota esté vencida", () => {
+  it("pago incompleto dentro de la gracia → pendiente", () => {
+    expect(
+      calcularEstadoCuota({
+        importeCentavos: 520_000,
+        pagadoCentavos: 1,
+        fechaGraciaHasta: GRACIA,
+        fechaReferencia: "2026-01-10",
+      }),
+    ).toBe("pendiente");
+    expect(
+      calcularEstadoCuota({
+        importeCentavos: 520_000,
+        pagadoCentavos: 519_999,
+        fechaGraciaHasta: GRACIA,
+        fechaReferencia: "2026-01-10",
+      }),
+    ).toBe("pendiente");
+  });
+
+  it("pago incompleto después de la gracia → vencida", () => {
     expect(
       calcularEstadoCuota({
         importeCentavos: 520_000,
@@ -70,7 +89,7 @@ describe("calcularEstadoCuota", () => {
         fechaGraciaHasta: GRACIA,
         fechaReferencia: "2026-02-01",
       }),
-    ).toBe("parcial");
+    ).toBe("vencida");
     expect(
       calcularEstadoCuota({
         importeCentavos: 520_000,
@@ -78,7 +97,7 @@ describe("calcularEstadoCuota", () => {
         fechaGraciaHasta: GRACIA,
         fechaReferencia: "2026-02-01",
       }),
-    ).toBe("parcial");
+    ).toBe("vencida");
   });
 
   it("rechaza importes que no sean centavos enteros válidos", () => {

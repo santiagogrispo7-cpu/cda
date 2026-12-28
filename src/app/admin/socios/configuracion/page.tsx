@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { AdminFinanzasShell } from "@/components/layout/admin-finanzas-shell";
 import { Alert } from "@/components/ui/alert";
-import { TextLink } from "@/components/ui/text-link";
+import { ButtonLink } from "@/components/ui/button-link";
 import { AdminCuotasConfiguracion } from "@/features/cuotas/admin-cuotas-configuracion";
 import { obtenerConfiguracionCuotaAdmin } from "@/features/cuotas/admin-cuotas";
 import { obtenerAccesoAdministrativo } from "@/lib/auth/admin-access";
@@ -36,7 +36,11 @@ export default async function ConfiguracionCuotasPage() {
       seccion="configuracion"
       titulo="Configuración de cuotas"
       descripcion="Importe mensual vigente y generación de cuotas por período. Solo se muestran los parámetros existentes en la base."
-      acciones={<TextLink href="/admin/socios/cuotas">Ver cuotas</TextLink>}
+      acciones={
+        <ButtonLink href="/admin/socios/cuotas" variant="secondary">
+          Ver cuotas
+        </ButtonLink>
+      }
     >
       {!resultado.ok ? (
         <Alert variant="error">

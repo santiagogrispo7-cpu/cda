@@ -51,7 +51,9 @@ const APLICACION = {
   motivo_reversion: null,
 };
 
-const EVENTO = {
+const ADMIN_ID = "55555555-5555-4555-8555-555555555555";
+
+const EVENTO: EventoCuotasPagos = {
   id: 20,
   socio_id: SOCIO_ID,
   cuota_id: CUOTA_ID,
@@ -136,8 +138,7 @@ describe("admin-cuotas: filtros, URLs y etiquetas", () => {
 
   it("expone etiquetas de estado y responsables administrativos", () => {
     expect(etiquetaEstadoCuota("pendiente")).toBe("Pendiente");
-    expect(etiquetaEstadoCuota("parcial")).toBe("Parcial");
-    expect(etiquetaEstadoCuota("pagada")).toBe("Pagada");
+    expect(etiquetaEstadoCuota("pagada")).toBe("Paga");
     expect(etiquetaEstadoCuota("vencida")).toBe("Vencida");
 
     expect(responsableAdministrativo("sistema", null)).toBe("Sistema");
@@ -171,9 +172,9 @@ describe("admin-cuotas: filtros, URLs y etiquetas", () => {
     expect(
       descripcion("pago_aplicado", {
         importe_aplicado: "2500.00",
-        cuota_estado_nuevo: "parcial",
+        cuota_estado_nuevo: "pendiente",
       }),
-    ).toContain("parcial");
+    ).toContain("pendiente");
     expect(descripcion("pago_aplicado", { importe_aplicado: "2500.00" })).not.toContain("La cuota");
     expect(descripcion("pago_anulado", { importe: "5000.00" })).toContain("Pago anulado");
     expect(descripcion("aplicacion_revertida", { importe_revertido: "1000.00" })).toContain(
@@ -218,7 +219,7 @@ describe("listarCuotasAdmin", () => {
 
     const resultado = await listarCuotasAdmin(
       cliente.supabase,
-      filtrosVacios({ periodo: "2026-11", estado: "parcial", socioId: SOCIO_ID, pagina: 2 }),
+      filtrosVacios({ periodo: "2026-11", estado: "vencida", socioId: SOCIO_ID, pagina: 2 }),
       "2026-12-25",
     );
 
@@ -236,7 +237,7 @@ describe("listarCuotasAdmin", () => {
           saldo: "3499.75",
           fechaVencimiento: "2026-11-10",
           fechaGraciaHasta: "2026-11-15",
-          estado: "parcial",
+          estado: "vencida",
           creadaEn: CUOTA_FILA.creada_en,
           actualizadaEn: CUOTA_FILA.actualizada_en,
           socio: SOCIO,
@@ -247,12 +248,99 @@ describe("listarCuotasAdmin", () => {
     const consultaCuotas = cliente.consultas.cuotas?.[0];
     expect(consultaCuotas?.select).toHaveBeenCalledWith(COLUMNAS_CUOTA_ADMIN, { count: "exact" });
     expect(consultaCuotas?.eq).toHaveBeenCalledWith("periodo", "2026-11");
-    expect(consultaCuotas?.eq).toHaveBeenCalledWith("estado", "parcial");
+    expect(consultaCuotas?.eq).toHaveBeenCalledWith("estado", "vencida");
     expect(consultaCuotas?.eq).toHaveBeenCalledWith("socio_id", SOCIO_ID);
     expect(consultaCuotas?.range).toHaveBeenCalledWith(20, 39);
 
     const consultaAplicaciones = cliente.consultas.pago_aplicaciones?.[0];
     expect(consultaAplicaciones?.is).toHaveBeenCalledWith("revertida_en", null);
+  });
+
+  it("normaliza importes numéricos de PostgREST en cuotas y aplicaciones", async () => {
+    const cliente = crearClienteFalso({
+      tablas: {
+        cuotas: [
+          {
+            data: [
+              {
+                ...CUOTA_FILA,
+                periodo: "2026-12",
+                                importe: 25000,
+                fecha_vencimiento: "2026-12-10",
+                fecha_gracia_hasta: "2026-12-15",
+                estado: "vencida",
+              },
+            ],
+            error: null,
+            count: 1,
+          },
+        ],
+        socios: [{ data: [SOCIO], error: null }],
+        pago_aplicaciones: [
+          {
+            data: [{ cuota_id: CUOTA_ID, importe: 1500.5 }],
+            error: null,
+          },
+        ],
+      },
+    });
+
+    const resultado = await listarCuotasAdmin(cliente.supabase, filtrosVacios(), "2026-12-12");
+
+    expect(resultado.ok).toBe(true);
+    if (!resultado.ok) return;
+    expect(resultado.cuotas[0]?.importe).toBe("25000.00");
+    expect(resultado.cuotas[0]?.pagado).toBe("1500.50");
+    expect(resultado.cuotas[0]?.saldo).toBe("23499.50");
+    expect(resultado.cuotas[0]?.estado).toBe("pendiente");
+  });
+
+  it("rechaza importes numéricos inválidos devueltos por PostgREST", async () => {
+    const cuotaConDecimalesInvalidos = crearClienteFalso({
+      tablas: {
+        cuotas: [
+          {
+            data: [{ ...CUOTA_FILA, importe: 5000.125 }],
+            error: null,
+            count: 1,
+          },
+        ],
+      },
+    });
+    expect(
+      await listarCuotasAdmin(cuotaConDecimalesInvalidos.supabase, filtrosVacios()),
+    ).toEqual({ ok: false });
+
+    const cuotaNegativa = crearClienteFalso({
+      tablas: {
+        cuotas: [
+          {
+            data: [{ ...CUOTA_FILA, importe: -5000 }],
+            error: null,
+            count: 1,
+          },
+        ],
+      },
+    });
+    expect(await listarCuotasAdmin(cuotaNegativa.supabase, filtrosVacios())).toEqual({
+      ok: false,
+    });
+
+    const aplicacionConDecimalesInvalidos = crearClienteFalso({
+      tablas: {
+        cuotas: [{ data: [CUOTA_FILA], error: null, count: 1 }],
+        socios: [{ data: [SOCIO], error: null }],
+        pago_aplicaciones: [
+          {
+            data: [{ cuota_id: CUOTA_ID, importe: 1000.555 }],
+            error: null,
+          },
+        ],
+      },
+    });
+    expect(
+      await listarCuotasAdmin(aplicacionConDecimalesInvalidos.supabase, filtrosVacios()),
+    ).toEqual({ ok: false });
   });
 
   it("calcula el estado vencida o pendiente cuando no hay pagos según la fecha de referencia", async () => {
@@ -462,7 +550,7 @@ describe("obtenerCuotaAdmin", () => {
 
     expect(resultado.detalle.cuota.pagado).toBe("1000.00");
     expect(resultado.detalle.cuota.saldo).toBe("4000.00");
-    expect(resultado.detalle.cuota.estado).toBe("parcial");
+    expect(resultado.detalle.cuota.estado).toBe("vencida");
     expect(resultado.detalle.socio).toEqual(SOCIO);
     expect(resultado.detalle.aplicaciones).toEqual([
       { ...APLICACION, estado: "activa", pago: { id: PAGO_ID, importe: "5000.00", fechaPago: "2026-11-12", estado: "activo" } },
@@ -480,6 +568,113 @@ describe("obtenerCuotaAdmin", () => {
     expect(resultado.detalle.eventos).toEqual([EVENTO]);
 
     expect(cliente.consultas.cuotas?.[0]?.eq).toHaveBeenCalledWith("id", CUOTA_ID);
+  });
+
+  it("normaliza importes numéricos de PostgREST en cuota, aplicaciones y pagos", async () => {
+    const cliente = crearClienteFalso({
+      tablas: {
+        cuotas: [{ data: { ...CUOTA_FILA, importe: 5000 }, error: null }],
+        socios: [{ data: SOCIO, error: null }],
+        pago_aplicaciones: [
+          {
+            data: [{ ...APLICACION, importe: 1500.5 }],
+            error: null,
+          },
+        ],
+        cuotas_pagos_eventos: [{ data: [], error: null }],
+        pagos: [
+          {
+            data: [
+              {
+                id: PAGO_ID,
+                importe: 5200,
+                fecha_pago: "2026-11-12",
+                anulado_en: null,
+              },
+            ],
+            error: null,
+          },
+        ],
+      },
+    });
+
+    const resultado = await obtenerCuotaAdmin(cliente.supabase, CUOTA_ID, "2026-12-25");
+
+    expect(resultado.ok).toBe(true);
+    if (!resultado.ok) return;
+    expect(resultado.detalle.cuota.importe).toBe("5000.00");
+    expect(resultado.detalle.cuota.pagado).toBe("1500.50");
+    expect(resultado.detalle.cuota.saldo).toBe("3499.50");
+    expect(resultado.detalle.cuota.estado).toBe("vencida");
+    expect(resultado.detalle.aplicaciones[0]?.importe).toBe("1500.50");
+    expect(resultado.detalle.aplicaciones[0]?.pago?.importe).toBe("5200.00");
+  });
+
+  it("rechaza importes numéricos inválidos devueltos por PostgREST", async () => {
+    const cuotaConDecimalesInvalidos = crearClienteFalso({
+      tablas: {
+        cuotas: [{ data: { ...CUOTA_FILA, importe: 5000.125 }, error: null }],
+      },
+    });
+    expect(await obtenerCuotaAdmin(cuotaConDecimalesInvalidos.supabase, CUOTA_ID)).toEqual({
+      ok: false,
+      motivo: "error",
+    });
+
+    const cuotaNegativa = crearClienteFalso({
+      tablas: {
+        cuotas: [{ data: { ...CUOTA_FILA, importe: -5000 }, error: null }],
+      },
+    });
+    expect(await obtenerCuotaAdmin(cuotaNegativa.supabase, CUOTA_ID)).toEqual({
+      ok: false,
+      motivo: "error",
+    });
+
+    const aplicacionConDecimalesInvalidos = crearClienteFalso({
+      tablas: {
+        cuotas: [{ data: CUOTA_FILA, error: null }],
+        socios: [{ data: SOCIO, error: null }],
+        pago_aplicaciones: [
+          { data: [{ ...APLICACION, importe: 1500.555 }], error: null },
+        ],
+        cuotas_pagos_eventos: [{ data: [], error: null }],
+      },
+    });
+    expect(
+      await obtenerCuotaAdmin(aplicacionConDecimalesInvalidos.supabase, CUOTA_ID),
+    ).toEqual({
+      ok: false,
+      motivo: "error",
+    });
+
+    const pagoConDecimalesInvalidos = crearClienteFalso({
+      tablas: {
+        cuotas: [{ data: CUOTA_FILA, error: null }],
+        socios: [{ data: SOCIO, error: null }],
+        pago_aplicaciones: [{ data: [APLICACION], error: null }],
+        cuotas_pagos_eventos: [{ data: [], error: null }],
+        pagos: [
+          {
+            data: [
+              {
+                id: PAGO_ID,
+                importe: 5200.125,
+                fecha_pago: "2026-11-12",
+                anulado_en: null,
+              },
+            ],
+            error: null,
+          },
+        ],
+      },
+    });
+    expect(
+      await obtenerCuotaAdmin(pagoConDecimalesInvalidos.supabase, CUOTA_ID),
+    ).toEqual({
+      ok: false,
+      motivo: "error",
+    });
   });
 
   it("marca el pago como anulado y soporta aplicaciones sin pago asociado", async () => {
@@ -629,7 +824,7 @@ describe("obtenerConfiguracionCuotaAdmin", () => {
             data: {
               importe_mensual: "5200.00",
               actualizado_en: "2026-12-01T10:00:00.000Z",
-              actualizado_por: "admin-1",
+              actualizado_por: ADMIN_ID,
             },
             error: null,
           },
@@ -642,7 +837,7 @@ describe("obtenerConfiguracionCuotaAdmin", () => {
       configuracion: {
         importeMensual: "5200.00",
         actualizadoEn: "2026-12-01T10:00:00.000Z",
-        actualizadoPor: "admin-1",
+        actualizadoPor: ADMIN_ID,
       },
     });
     expect(cliente.consultas.cuotas_configuracion?.[0]?.eq).toHaveBeenCalledWith("id", 1);
@@ -653,6 +848,32 @@ describe("obtenerConfiguracionCuotaAdmin", () => {
     expect(await obtenerConfiguracionCuotaAdmin(vacia.supabase)).toEqual({
       ok: true,
       configuracion: null,
+    });
+  });
+
+  it("normaliza importes numéricos de PostgREST", async () => {
+    const cliente = crearClienteFalso({
+      tablas: {
+        cuotas_configuracion: [
+          {
+            data: {
+              importe_mensual: 25000,
+              actualizado_en: "2026-12-01T10:00:00.000Z",
+              actualizado_por: ADMIN_ID,
+            },
+            error: null,
+          },
+        ],
+      },
+    });
+
+    expect(await obtenerConfiguracionCuotaAdmin(cliente.supabase)).toEqual({
+      ok: true,
+      configuracion: {
+        importeMensual: "25000.00",
+        actualizadoEn: "2026-12-01T10:00:00.000Z",
+        actualizadoPor: ADMIN_ID,
+      },
     });
   });
 
@@ -677,6 +898,42 @@ describe("obtenerConfiguracionCuotaAdmin", () => {
       },
     });
     expect(await obtenerConfiguracionCuotaAdmin(invalida.supabase)).toEqual({ ok: false });
+
+    const importeConDecimalesInvalidos = crearClienteFalso({
+      tablas: {
+        cuotas_configuracion: [
+          {
+            data: {
+              importe_mensual: 25000.123,
+              actualizado_en: "2026-12-01T10:00:00.000Z",
+              actualizado_por: ADMIN_ID,
+            },
+            error: null,
+          },
+        ],
+      },
+    });
+    expect(
+      await obtenerConfiguracionCuotaAdmin(importeConDecimalesInvalidos.supabase),
+    ).toEqual({ ok: false });
+
+    const importeNegativo = crearClienteFalso({
+      tablas: {
+        cuotas_configuracion: [
+          {
+            data: {
+              importe_mensual: -25000,
+              actualizado_en: "2026-12-01T10:00:00.000Z",
+              actualizado_por: ADMIN_ID,
+            },
+            error: null,
+          },
+        ],
+      },
+    });
+    expect(await obtenerConfiguracionCuotaAdmin(importeNegativo.supabase)).toEqual({
+      ok: false,
+    });
     expect(consoleErrorSpy).toHaveBeenCalled();
   });
 });

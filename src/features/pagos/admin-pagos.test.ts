@@ -80,7 +80,7 @@ const CUOTA_REFERENCIA = {
   periodo: "2026-11",
   importe: "5000.00",
   fecha_vencimiento: "2026-11-10",
-  estado: "parcial",
+  estado: "vencida",
 };
 
 function filtrosVacios(overrides: Partial<FiltrosPagos> = {}): FiltrosPagos {
@@ -218,6 +218,32 @@ describe("listarPagosAdmin", () => {
     expect(consulta?.is).toHaveBeenCalledWith("anulado_en", null);
     expect(consulta?.eq).toHaveBeenCalledWith("socio_id", SOCIO_ID);
     expect(consulta?.range).toHaveBeenCalledWith(20, 39);
+  });
+
+  it("normaliza importes numéricos de PostgREST en pagos y aplicaciones", async () => {
+    const cliente = crearClienteFalso({
+      tablas: {
+        pagos: [{ data: [{ ...PAGO_FILA, importe: 5200 }], error: null, count: 1 }],
+        socios: [{ data: [SOCIO], error: null }],
+        pago_aplicaciones: [
+          {
+            data: [
+              { pago_id: PAGO_ID, importe: 1500.5 },
+              { pago_id: PAGO_ID, importe: 500.25 },
+            ],
+            error: null,
+          },
+        ],
+      },
+    });
+
+    const resultado = await listarPagosAdmin(cliente.supabase, filtrosVacios());
+
+    expect(resultado.ok).toBe(true);
+    if (!resultado.ok) return;
+    expect(resultado.pagos[0]?.importe).toBe("5200.00");
+    expect(resultado.pagos[0]?.importeAplicado).toBe("2000.75");
+    expect(resultado.pagos[0]?.saldoDisponible).toBe("3199.25");
   });
 
   it("fuerza aplicado y saldo en cero para pagos anulados y filtra por anulados", async () => {
@@ -425,7 +451,7 @@ describe("obtenerPagoAdmin", () => {
           periodo: "2026-11",
           importe: "5000.00",
           fechaVencimiento: "2026-11-10",
-          estado: "parcial",
+          estado: "vencida",
         },
       },
       {
@@ -441,11 +467,66 @@ describe("obtenerPagoAdmin", () => {
           periodo: "2026-11",
           importe: "5000.00",
           fechaVencimiento: "2026-11-10",
-          estado: "parcial",
+          estado: "vencida",
         },
       },
     ]);
     expect(resultado.detalle.eventos).toEqual([EVENTO]);
+  });
+
+  it("normaliza importes numéricos de PostgREST en pago, aplicaciones y cuotas", async () => {
+    const cliente = crearClienteFalso({
+      tablas: {
+        pagos: [{ data: { ...PAGO_FILA, importe: 5200 }, error: null }],
+        socios: [{ data: [SOCIO], error: null }],
+        pago_aplicaciones: [{ data: [{ ...APLICACION, importe: 1500.5 }], error: null }],
+        cuotas_pagos_eventos: [{ data: [EVENTO], error: null }],
+        cuotas: [{ data: [{ ...CUOTA_REFERENCIA, importe: 5200 }], error: null }],
+      },
+    });
+
+    const resultado = await obtenerPagoAdmin(cliente.supabase, PAGO_ID);
+
+    expect(resultado.ok).toBe(true);
+    if (!resultado.ok) return;
+    expect(resultado.detalle.pago.importe).toBe("5200.00");
+    expect(resultado.detalle.pago.importeAplicado).toBe("1500.50");
+    expect(resultado.detalle.pago.saldoDisponible).toBe("3699.50");
+    expect(resultado.detalle.aplicaciones[0]?.importe).toBe("1500.50");
+    expect(resultado.detalle.aplicaciones[0]?.cuota?.importe).toBe("5200.00");
+  });
+
+  it("rechaza importes numéricos inválidos devueltos por PostgREST", async () => {
+    const pagoConDecimalesInvalidos = crearClienteFalso({
+      tablas: { pagos: [{ data: { ...PAGO_FILA, importe: 5200.125 }, error: null }] },
+    });
+    expect(await obtenerPagoAdmin(pagoConDecimalesInvalidos.supabase, PAGO_ID)).toEqual({
+      ok: false,
+      motivo: "error",
+    });
+
+    const pagoNegativo = crearClienteFalso({
+      tablas: { pagos: [{ data: { ...PAGO_FILA, importe: -5200 }, error: null }] },
+    });
+    expect(await obtenerPagoAdmin(pagoNegativo.supabase, PAGO_ID)).toEqual({
+      ok: false,
+      motivo: "error",
+    });
+
+    const aplicacionConDecimalesInvalidos = crearClienteFalso({
+      tablas: {
+        pagos: [{ data: PAGO_FILA, error: null }],
+        socios: [{ data: [SOCIO], error: null }],
+        pago_aplicaciones: [{ data: [{ ...APLICACION, importe: 1500.555 }], error: null }],
+        cuotas_pagos_eventos: [{ data: [], error: null }],
+      },
+    });
+    expect(
+      await obtenerPagoAdmin(aplicacionConDecimalesInvalidos.supabase, PAGO_ID),
+    ).toEqual({
+      ok: false,
+      motivo: "error",
+    });
   });
 
   it("muestra pago anulado sin saldo aplicado y permite cuotas ausentes", async () => {
@@ -667,7 +748,7 @@ describe("buscarSociosParaPago y consultarSaldosSocioAdmin", () => {
           saldo: "4000.00",
           fecha_vencimiento: "2026-11-10",
           fecha_gracia_hasta: "2026-11-15",
-          estado: "parcial",
+          estado: "vencida",
         },
       ],
       pagos: [],

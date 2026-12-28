@@ -55,10 +55,38 @@ export function centavosAImporteNumericoRpc(centavos: number): number {
   return Number(formatearCentavosAImporteDecimal(centavos));
 }
 
+const IMPORTE_DECIMAL_CANONICO_PATTERN = /^(0|[1-9]\d*)\.\d{2}$/;
+
 /** Importe decimal de solo lectura que devuelven las RPC (`0.00`, `5200.00`). */
 export const importeDecimalSchema = z
   .string({ error: "El importe es inválido." })
-  .regex(/^(0|[1-9]\d*)\.\d{2}$/, "El importe es inválido.");
+  .regex(IMPORTE_DECIMAL_CANONICO_PATTERN, "El importe es inválido.");
+
+/**
+ * Importe leído de una columna `numeric` de PostgreSQL.
+ *
+ * Las RPC serializan los importes como texto canónico (`"5200.00"`), pero
+ * PostgREST devuelve las columnas `numeric` de las tablas como número JSON
+ * (`5200`). Este schema acepta ambos formatos y normaliza siempre a texto
+ * decimal canónico con dos decimales (`"5200.00"`).
+ */
+export const importeDecimalTablaSchema = z
+  .union([importeDecimalSchema, z.number()], { error: "El importe es inválido." })
+  .transform((valor, ctx) => {
+    const centavos =
+      typeof valor === "number"
+        ? Number.isFinite(valor) && valor >= 0
+          ? parsearImporteACentavos(String(valor))
+          : null
+        : parsearImporteACentavos(valor);
+
+    if (centavos === null || centavos > IMPORTE_MAXIMO_CENTAVOS) {
+      ctx.addIssue({ code: "custom", message: "El importe es inválido." });
+      return z.NEVER;
+    }
+
+    return formatearCentavosAImporteDecimal(centavos);
+  });
 
 /** Importe recibido desde formularios o servicios; se normaliza a centavos. */
 export const importeMonetarioInputSchema = z

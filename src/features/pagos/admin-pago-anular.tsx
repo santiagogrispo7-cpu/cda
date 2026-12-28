@@ -185,7 +185,7 @@ export function AdminPagoAnular({ pagoId }: AdminPagoAnularProps) {
           <div className="space-y-1.5">
             <label
               htmlFor="confirmar-anulacion-pago"
-              className="flex items-start gap-2.5 text-sm text-ink"
+              className="flex min-h-11 cursor-pointer items-start gap-2.5 py-2.5 text-sm leading-5 text-ink"
             >
               <Checkbox
                 ref={checkboxRef}

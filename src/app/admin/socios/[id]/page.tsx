@@ -1,13 +1,21 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ClubBrand } from "@/components/layout/club-brand";
+import { AdminFinanzasShell } from "@/components/layout/admin-finanzas-shell";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { ButtonLink } from "@/components/ui/button-link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { TextLink } from "@/components/ui/text-link";
-import { Heading, Text } from "@/components/ui/typography";
-import { LogoutForm } from "@/features/auth/logout-form";
+import { EmptyState } from "@/components/ui/empty-state";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHeadCell,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Text } from "@/components/ui/typography";
 import { AdminMembresiaAcciones } from "@/features/socios/admin-membresia-acciones";
 import {
   ETIQUETAS_ESTADO_SOLICITUD,
@@ -19,7 +27,7 @@ import {
   type ResultadoHistorialMembresia,
   type SocioDetalle,
 } from "@/features/socios/admin-socios";
-import type { SocioMembresiaEvento } from "@/types/socios";
+import type { EstadoMembresia, SocioMembresiaEvento } from "@/types/socios";
 import { obtenerAccesoAdministrativo } from "@/lib/auth/admin-access";
 import { puedeGestionarSocios } from "@/lib/auth/roles";
 import { formatearFecha, formatearFechaHora } from "@/lib/formatting/fecha";
@@ -40,11 +48,19 @@ function responsableEvento(evento: SocioMembresiaEvento): string {
     : "Administrador";
 }
 
+function varianteEstadoMembresia(estado: EstadoMembresia): "success" | "warning" | "neutral" {
+  if (estado === "activa") return "success";
+  if (estado === "inactiva") return "warning";
+  return "neutral";
+}
+
 function Dato({ etiqueta, valor }: { etiqueta: string; valor: string }) {
   return (
-    <div>
-      <dt className="font-medium text-muted">{etiqueta}</dt>
-      <dd className="break-words text-ink">{valor}</dd>
+    <div className="min-w-0">
+      <dt className="text-xs font-medium tracking-wide text-muted uppercase sm:text-sm sm:tracking-normal sm:normal-case">
+        {etiqueta}
+      </dt>
+      <dd className="mt-0.5 break-words text-ink">{valor}</dd>
     </div>
   );
 }
@@ -58,20 +74,13 @@ function DetalleSocio({
 }) {
   return (
     <>
-      <div className="space-y-1">
-        <Heading as="h1" size="lg">
-          {socio.nombre} {socio.apellido}
-        </Heading>
-        <Text tone="muted">Ficha individual del socio</Text>
-      </div>
-
       <div className="grid gap-6 md:grid-cols-2">
-        <Card>
+        <Card className="h-fit">
           <CardHeader>
             <CardTitle>Datos personales</CardTitle>
           </CardHeader>
           <CardContent>
-            <dl className="grid gap-3 text-sm">
+            <dl className="grid gap-4 text-sm sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2">
               <Dato etiqueta="DNI" valor={socio.dni} />
               <Dato etiqueta="Fecha de nacimiento" valor={formatearFecha(socio.fecha_nacimiento)} />
               <Dato etiqueta="Teléfono" valor={socio.telefono} />
@@ -89,7 +98,7 @@ function DetalleSocio({
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3 text-sm">
-              <Badge variant={socio.estado === "aprobada" ? "brand" : "neutral"}>
+              <Badge variant={socio.estado === "aprobada" ? "success" : "neutral"} dot>
                 {ETIQUETAS_ESTADO_SOLICITUD[socio.estado]}
               </Badge>
 
@@ -131,9 +140,13 @@ function DetalleSocio({
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <Badge variant={socio.membresia_estado === "activa" ? "brand" : "neutral"}>
-                {etiquetaEstadoMembresia(socio.membresia_estado)}
-              </Badge>
+              {socio.membresia_estado ? (
+                <Badge variant={varianteEstadoMembresia(socio.membresia_estado)} dot>
+                  {etiquetaEstadoMembresia(socio.membresia_estado)}
+                </Badge>
+              ) : (
+                <Badge variant="neutral">Sin membresía</Badge>
+              )}
 
               {socio.membresia_estado && socio.membresia_actualizada_en ? (
                 <p className="text-sm text-ink">
@@ -179,87 +192,86 @@ function DetalleSocio({
               No pudimos cargar el historial de membresía. Intentá nuevamente en unos minutos.
             </Alert>
           ) : historial.eventos.length === 0 ? (
-            <Text size="sm" tone="muted">
-              Todavía no hay cambios de membresía registrados.
-            </Text>
+            <EmptyState
+              compact
+              title="Sin cambios registrados"
+              description="Todavía no hay cambios de membresía registrados."
+            />
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] border-collapse text-left text-sm">
+            <TableContainer inset>
+              <Table className="min-w-[640px]">
                 <caption className="sr-only">Historial de cambios de membresía</caption>
-                <thead className="border-b border-line text-xs tracking-wide text-muted uppercase">
+                <TableHeader>
                   <tr>
-                    <th scope="col" className="px-3 py-2 font-semibold first:pl-0">
-                      Fecha
-                    </th>
-                    <th scope="col" className="px-3 py-2 font-semibold">
-                      Cambio
-                    </th>
-                    <th scope="col" className="px-3 py-2 font-semibold">
-                      Responsable
-                    </th>
-                    <th scope="col" className="px-3 py-2 font-semibold">
-                      Motivo
-                    </th>
+                    <TableHeadCell className="sm:px-4">Fecha</TableHeadCell>
+                    <TableHeadCell className="sm:px-4">Cambio</TableHeadCell>
+                    <TableHeadCell className="sm:px-4">Responsable</TableHeadCell>
+                    <TableHeadCell className="sm:px-4">Motivo</TableHeadCell>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-line">
+                </TableHeader>
+                <TableBody>
                   {historial.eventos.map((evento) => (
-                    <tr key={String(evento.id)} className="align-top">
-                      <td className="px-3 py-3 whitespace-nowrap text-ink first:pl-0">
+                    <TableRow key={String(evento.id)} align="top">
+                      <TableCell className="whitespace-nowrap sm:px-4">
                         {formatearFechaHora(evento.creado_en)}
-                      </td>
-                      <td className="px-3 py-3 text-ink">
+                      </TableCell>
+                      <TableCell className="sm:px-4">
                         {evento.estado_anterior
                           ? etiquetaEstadoMembresia(evento.estado_anterior)
                           : SIN_MEMBRESIA}{" "}
                         → {etiquetaEstadoMembresia(evento.estado_nuevo)}
-                      </td>
-                      <td className="px-3 py-3 break-all text-ink">
+                      </TableCell>
+                      <TableCell className="break-words sm:px-4">
                         {responsableEvento(evento)}
-                      </td>
-                      <td className="px-3 py-3 break-words text-ink">
+                      </TableCell>
+                      <TableCell className="break-words sm:px-4">
                         {evento.motivo ?? "Sin motivo indicado"}
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
-            </div>
+                </TableBody>
+              </Table>
+            </TableContainer>
           )}
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Cuotas y pagos</CardTitle>
-          <CardDescription>
-            Consultá el historial de cuotas del socio o registrá un pago a su nombre.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-wrap items-center gap-4">
-          <TextLink href={`/admin/socios/cuotas?socioId=${socio.id}`}>
-            Ver cuotas y pagos del socio
-          </TextLink>
-          {socio.estado === "aprobada" ? (
-            <TextLink href={`/admin/socios/pagos/nuevo?socioId=${socio.id}`}>
-              Registrar pago
-            </TextLink>
-          ) : null}
-        </CardContent>
-      </Card>
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle>Cuotas y pagos</CardTitle>
+            <CardDescription>
+              Consultá el historial de cuotas del socio o registrá un pago a su nombre.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-wrap items-center gap-3">
+            <ButtonLink
+              href={`/admin/socios/cuotas?socioId=${socio.id}`}
+              variant="secondary"
+            >
+              Ver cuotas y pagos del socio
+            </ButtonLink>
+            {socio.estado === "aprobada" ? (
+              <ButtonLink href={`/admin/socios/pagos/nuevo?socioId=${socio.id}`}>
+                Registrar pago
+              </ButtonLink>
+            ) : null}
+          </CardContent>
+        </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Registro administrativo</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <dl className="grid gap-3 text-sm sm:grid-cols-3">
-            <Dato etiqueta="Rol en el registro" valor={socio.rol} />
-            <Dato etiqueta="Fecha de alta" valor={formatearFechaHora(socio.created_at)} />
-            <Dato etiqueta="Última actualización" valor={formatearFechaHora(socio.updated_at)} />
-          </dl>
-        </CardContent>
-      </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>Registro administrativo</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <dl className="grid gap-4 text-sm sm:grid-cols-3">
+              <Dato etiqueta="Rol en el registro" valor={socio.rol} />
+              <Dato etiqueta="Fecha de alta" valor={formatearFechaHora(socio.created_at)} />
+              <Dato etiqueta="Última actualización" valor={formatearFechaHora(socio.updated_at)} />
+            </dl>
+          </CardContent>
+        </Card>
+      </div>
     </>
   );
 }
@@ -295,33 +307,19 @@ export default async function SocioDetallePage({ params }: SocioDetallePageProps
       : { ok: false };
 
   return (
-    <div className="min-h-dvh bg-background">
-      <header className="border-b border-line bg-surface">
-        <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-8">
-          <ClubBrand tone="default" />
-          <div className="flex items-center gap-3">
-            <span className="hidden text-sm text-muted sm:inline">Administración</span>
-            <LogoutForm destino="/admin/login" />
-          </div>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-4xl space-y-6 px-5 py-8 sm:px-8 lg:py-12">
-        <Link
-          href="/admin/socios"
-          className="inline-flex text-sm font-medium text-brand-700 underline-offset-4 hover:underline"
-        >
-          ← Volver al listado de socios
-        </Link>
-
-        {socio ? (
-          <DetalleSocio socio={socio} historial={historial} />
-        ) : (
-          <Alert variant="error">
-            No pudimos cargar la ficha del socio. Intentá nuevamente en unos minutos.
-          </Alert>
-        )}
-      </main>
-    </div>
+    <AdminFinanzasShell
+      seccion={null}
+      titulo={socio ? `${socio.nombre} ${socio.apellido}` : "Ficha de socio"}
+      descripcion="Ficha individual del socio"
+      volver={{ href: "/admin/socios", label: "Volver al listado de socios" }}
+    >
+      {socio ? (
+        <DetalleSocio socio={socio} historial={historial} />
+      ) : (
+        <Alert variant="error">
+          No pudimos cargar la ficha del socio. Intentá nuevamente en unos minutos.
+        </Alert>
+      )}
+    </AdminFinanzasShell>
   );
 }

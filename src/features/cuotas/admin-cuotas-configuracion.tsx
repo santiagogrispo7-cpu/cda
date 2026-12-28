@@ -146,7 +146,7 @@ export function AdminCuotasConfiguracion({
   const importeActual = configuracion?.importeMensual ?? null;
 
   return (
-    <div className="space-y-6">
+    <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
       <Card>
         <CardHeader>
           <CardTitle>Importe mensual de la cuota</CardTitle>
@@ -156,22 +156,22 @@ export function AdminCuotasConfiguracion({
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
-          <dl className="grid gap-3 rounded-xl border border-line bg-background p-4 text-sm sm:grid-cols-3">
-            <div>
+          <dl className="grid gap-4 rounded-xl border border-line bg-background/60 p-4 text-sm sm:grid-cols-2 sm:p-5">
+            <div className="min-w-0">
               <dt className="font-medium text-muted">Importe vigente</dt>
-              <dd className="text-ink">
+              <dd className="mt-0.5 break-words text-ink">
                 {importeActual ? formatearMoneda(importeActual) : "Sin configurar"}
               </dd>
             </div>
-            <div>
+            <div className="min-w-0">
               <dt className="font-medium text-muted">Última actualización</dt>
-              <dd className="text-ink">
+              <dd className="mt-0.5 break-words text-ink">
                 {configuracion ? formatearFecha(configuracion.actualizadoEn) : "—"}
               </dd>
             </div>
-            <div>
+            <div className="min-w-0 sm:col-span-2">
               <dt className="font-medium text-muted">Actualizado por</dt>
-              <dd className="break-all text-ink">
+              <dd className="mt-0.5 break-words text-ink">
                 {configuracion?.actualizadoPor
                   ? `Administrador (${configuracion.actualizadoPor})`
                   : "—"}
@@ -190,6 +190,7 @@ export function AdminCuotasConfiguracion({
               label="Nuevo importe mensual"
               hint="Ingresá un monto mayor a cero, con hasta dos decimales (por ejemplo, 5200 o 5200,50)."
               error={errorImporte}
+              className="max-w-md"
             >
               <Input
                 ref={importeRef}
@@ -252,6 +253,7 @@ export function AdminCuotasConfiguracion({
               label="Período"
               hint="Formato YYYY-MM (por ejemplo, 2026-12)."
               error={errorPeriodo}
+              className="max-w-md"
             >
               <Input
                 ref={periodoRef}
@@ -288,34 +290,39 @@ export function AdminCuotasConfiguracion({
           </form>
 
           {generacion ? (
-            <dl className="grid gap-3 rounded-xl border border-line bg-background p-4 text-sm sm:grid-cols-2">
-              <div>
-                <dt className="font-medium text-muted">Período</dt>
-                <dd className="text-ink">{formatearPeriodo(generacion.periodo)}</dd>
-              </div>
-              <div>
-                <dt className="font-medium text-muted">Importe de la cuota</dt>
-                <dd className="text-ink">{formatearMoneda(generacion.importe_mensual)}</dd>
-              </div>
-              <div>
-                <dt className="font-medium text-muted">Vencimiento</dt>
-                <dd className="text-ink">{formatearFecha(generacion.fecha_vencimiento)}</dd>
-              </div>
-              <div>
-                <dt className="font-medium text-muted">Gracia hasta</dt>
-                <dd className="text-ink">{formatearFecha(generacion.fecha_gracia_hasta)}</dd>
-              </div>
-              <div>
-                <dt className="font-medium text-muted">Socios activos</dt>
-                <dd className="text-ink">{generacion.socios_activos}</dd>
-              </div>
-              <div>
-                <dt className="font-medium text-muted">Generadas / existentes</dt>
-                <dd className="text-ink">
-                  {generacion.generadas} generadas · {generacion.existentes} ya existían
-                </dd>
-              </div>
-            </dl>
+            <div className="space-y-2">
+              <h3 className="text-sm font-semibold text-ink">Resumen de la generación</h3>
+              <dl className="grid gap-4 rounded-xl border border-line bg-background/60 p-4 text-sm sm:grid-cols-2 sm:p-5">
+                <div className="min-w-0">
+                  <dt className="font-medium text-muted">Período</dt>
+                  <dd className="mt-0.5 text-ink">{formatearPeriodo(generacion.periodo)}</dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="font-medium text-muted">Importe de la cuota</dt>
+                  <dd className="mt-0.5 text-ink">{formatearMoneda(generacion.importe_mensual)}</dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="font-medium text-muted">Vencimiento</dt>
+                  <dd className="mt-0.5 text-ink">{formatearFecha(generacion.fecha_vencimiento)}</dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="font-medium text-muted">Gracia hasta</dt>
+                  <dd className="mt-0.5 text-ink">
+                    {formatearFecha(generacion.fecha_gracia_hasta)}
+                  </dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="font-medium text-muted">Socios activos</dt>
+                  <dd className="mt-0.5 text-ink">{generacion.socios_activos}</dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="font-medium text-muted">Generadas / existentes</dt>
+                  <dd className="mt-0.5 text-ink">
+                    {generacion.generadas} generadas · {generacion.existentes} ya existían
+                  </dd>
+                </div>
+              </dl>
+            </div>
           ) : null}
         </CardContent>
       </Card>
