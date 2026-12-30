@@ -65,7 +65,7 @@ const TABLES = [
 ] as const;
 
 describe("migración I: orden, alcance y estructuras", () => {
-  it("se aplica después de la migración H y es la última migración", () => {
+  it("se aplica después de la migración H y antes de las migraciones posteriores", () => {
     const migrations = readdirSync(MIGRATIONS_DIR)
       .filter((name) => name.endsWith(".sql"))
       .sort();
@@ -74,8 +74,9 @@ describe("migración I: orden, alcance y estructuras", () => {
 
     expect(membresiaIndex).toBeGreaterThan(-1);
     expect(cuotasPagosIndex).toBeGreaterThan(membresiaIndex);
-    // Migration J (estados_cuotas_simplificadas) is after cuotas_pagos.sql
-    expect(cuotasPagosIndex).toBe(migrations.length - 2);
+    expect(
+      migrations.indexOf("20261225110000_cuenta_personal_solicitud.sql"),
+    ).toBeGreaterThan(cuotasPagosIndex);
   });
 
   it("crea el enum, las cinco tablas y ningún objeto ajeno al módulo", () => {

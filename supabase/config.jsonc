@@ -136,14 +136,18 @@
     "file_size_limit": "50MiB",
 
     // Uncomment to configure local storage buckets
-    // "buckets": {
-    //   "images": {
-    //     "public": false,
-    //     "file_size_limit": "50MiB",
-    //     "allowed_mime_types": ["image/png", "image/jpeg"],
-    //     "objects_path": "./images"
-    //   }
-    // },
+    "buckets": {
+      "contenido-imagenes": {
+        "public": false,
+        "file_size_limit": "8MiB",
+        "allowed_mime_types": ["image/jpeg", "image/png", "image/webp"]
+      },
+      "contenido-documentos": {
+        "public": false,
+        "file_size_limit": "15MiB",
+        "allowed_mime_types": ["application/pdf"]
+      }
+    },
 
     // Allow connections via S3 compatible clients
     "s3_protocol": {
@@ -190,7 +194,16 @@
     // The public URL that Auth serves on. Defaults to the API external URL with `/auth/v1` appended.
     // "external_url": "",
     // A list of *exact* URLs that auth providers are permitted to redirect to post authentication.
-    "additional_redirect_urls": ["https://127.0.0.1:3000"],
+    "additional_redirect_urls": [
+      "http://127.0.0.1:3000/auth/callback",
+      "http://127.0.0.1:3000/auth/callback?flujo=confirmacion",
+      "http://127.0.0.1:3000/auth/callback?next=%2Frestablecer-contrasena",
+      "http://127.0.0.1:3000/auth/callback?next=%2Frestablecer-contrasena%3Facceso%3Dadmin",
+      "http://localhost:3000/auth/callback",
+      "http://localhost:3000/auth/callback?flujo=confirmacion",
+      "http://localhost:3000/auth/callback?next=%2Frestablecer-contrasena",
+      "http://localhost:3000/auth/callback?next=%2Frestablecer-contrasena%3Facceso%3Dadmin"
+    ],
     // How long tokens are valid for, in seconds. Defaults to 3600 (1 hour), maximum 604,800 (1 week).
     "jwt_expiry": 3600,
     // JWT issuer URL. If not set, defaults to auth.external_url.
@@ -258,7 +271,7 @@
       // addresses. If disabled, only the new email is required to confirm.
       "double_confirm_changes": true,
       // If enabled, users need to confirm their email address before signing in.
-      "enable_confirmations": false,
+      "enable_confirmations": true,
       // If enabled, users will need to reauthenticate or have logged in recently to change their password.
       "secure_password_change": false,
       // If enabled, users will need to provide their current password to change their password, unless
@@ -282,13 +295,18 @@
       //   "sender_name": "Admin"
       // },
 
-      // Uncomment to customize email template
-      // "template": {
-      //   "invite": {
-      //     "subject": "You have been invited",
-      //     "content_path": "./supabase/templates/invite.html"
-      //   }
-      // },
+      // Plantillas propias con enlaces token_hash directos a /auth/callback.
+      // Evitan el vencimiento de 5 minutos del flow_state PKCE de Supabase Auth.
+      "template": {
+        "confirmation": {
+          "subject": "Confirmá tu correo electrónico - Club Deportivo Alsina",
+          "content_path": "./supabase/templates/confirmation.html"
+        },
+        "recovery": {
+          "subject": "Restablecé tu contraseña - Club Deportivo Alsina",
+          "content_path": "./supabase/templates/recovery.html"
+        }
+      },
 
       // Uncomment to customize notification email template
       // "notification": {

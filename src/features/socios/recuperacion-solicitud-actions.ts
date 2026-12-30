@@ -55,7 +55,7 @@ export async function recuperarSolicitudExpiradaAction(): Promise<RecuperarSolic
     return { ok: false, message: getRpcErrorMessage(error.message) };
   }
 
-  revalidatePath("/solicitud-pendiente");
+  revalidatePath("/inicio");
   return {
     ok: true,
     message: "Solicitud recuperada. Quedó nuevamente pendiente de revisión.",

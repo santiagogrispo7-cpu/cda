@@ -58,8 +58,9 @@ describe("migración H: orden, alcance e integridad de datos", () => {
     expect(recuperacionIndex).toBeGreaterThan(-1);
     expect(membresiaIndex).toBeGreaterThan(recuperacionIndex);
     expect(cuotasPagosIndex).toBeGreaterThan(membresiaIndex);
-    // Migration J (estados_cuotas_simplificadas) is after cuotas_pagos.sql
-    expect(cuotasPagosIndex).toBe(migrations.length - 2);
+    expect(
+      migrations.indexOf("20261225110000_cuenta_personal_solicitud.sql"),
+    ).toBeGreaterThan(cuotasPagosIndex);
   });
 
   it("solo crea el enum, las columnas, la auditoría y las dos RPC de membresía", () => {

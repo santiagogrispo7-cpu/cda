@@ -1,12 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { extractFieldErrors, registrationSchema, step1Schema } from "./registration-schema";
+import { extractFieldErrors, registrationSchema } from "./registration-schema";
 
 const validRegistration = {
-  dni: "30123456",
-  nombre: "Ana",
-  apellido: "Pérez",
-  fechaNacimiento: "1990-05-10",
-  telefono: "11 2345-6789",
   email: "ana@club.org",
   password: "ClaveSegura1",
   confirmPassword: "ClaveSegura1",
@@ -14,33 +9,32 @@ const validRegistration = {
 };
 
 describe("registrationSchema", () => {
-  it("acepta un registro completo válido y normaliza el DNI", () => {
-    const result = registrationSchema.safeParse({ ...validRegistration, dni: "30.123.456" });
+  it("acepta una cuenta personal válida y normaliza el correo", () => {
+    const result = registrationSchema.safeParse({
+      ...validRegistration,
+      email: "  ana@club.org  ",
+    });
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data.dni).toBe("30123456");
+      expect(result.data.email).toBe("ana@club.org");
+      expect(result.data).not.toHaveProperty("dni");
+      expect(result.data).not.toHaveProperty("nombre");
     }
   });
 
-  it("rechaza un DNI inválido", () => {
-    const result = step1Schema.safeParse({ ...validRegistration, dni: "12345" });
+  it("rechaza un correo inválido", () => {
+    const result = registrationSchema.safeParse({
+      ...validRegistration,
+      email: "correo-invalido",
+    });
 
     expect(result.success).toBe(false);
     if (!result.success) {
-      expect(extractFieldErrors(result.error).dni).toBe("Ingresá un DNI válido (7 u 8 dígitos).");
+      expect(extractFieldErrors(result.error).email).toBe(
+        "Ingresá un correo electrónico válido.",
+      );
     }
-  });
-
-  it("rechaza fechas de nacimiento futuras o inexistentes", () => {
-    const futura = step1Schema.safeParse({ ...validRegistration, fechaNacimiento: "2999-01-01" });
-    const inexistente = step1Schema.safeParse({
-      ...validRegistration,
-      fechaNacimiento: "2020-02-30",
-    });
-
-    expect(futura.success).toBe(false);
-    expect(inexistente.success).toBe(false);
   });
 
   it("exige una contraseña segura", () => {

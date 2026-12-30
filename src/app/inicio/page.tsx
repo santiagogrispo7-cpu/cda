@@ -1,59 +1,81 @@
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
-import { ClubBrand } from "@/components/layout/club-brand";
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Heading, Text } from "@/components/ui/typography";
-import { LogoutForm } from "@/features/auth/logout-form";
-import { getSocioActual } from "@/lib/auth/socio-actual";
+import { CuentaNoDisponible } from "@/components/layout/cuenta-no-disponible";
+import { PersonalShell } from "@/components/layout/personal-shell";
+import { Alert } from "@/components/ui/alert";
+import { AccesoPersonal } from "@/features/inicio/acceso-personal";
+import { AccesoPublico } from "@/features/inicio/acceso-publico";
+import {
+  CONTENIDO_PUBLICO_VACIO,
+  obtenerContenidoPublico,
+} from "@/features/inicio/contenido-publico";
+import { HeroInstitucional } from "@/features/inicio/hero-institucional";
+import { SeccionSponsors } from "@/features/inicio/seccion-sponsors";
+import {
+  SeccionEventos,
+  SeccionFiestas,
+  SeccionNoticias,
+  SeccionNovedades,
+  SeccionPublicidades,
+} from "@/features/inicio/secciones-institucionales";
+import { getCuentaActual } from "@/lib/auth/socio-actual";
 
 export const metadata: Metadata = {
   title: "Inicio",
 };
 
 export default async function InicioPage() {
-  const socio = await getSocioActual();
+  const cuenta = await getCuentaActual();
 
-  if (!socio) {
-    redirect("/login");
+  if (cuenta.estado === "error") {
+    return <CuentaNoDisponible />;
   }
 
-  if (socio.estado !== "aprobada") {
-    redirect("/solicitud-pendiente");
-  }
+  const cuentaAutenticada =
+    cuenta.estado === "personal" || cuenta.estado === "con_socio" ? cuenta : null;
+  const esAnonima = cuentaAutenticada === null;
+  const esCuentaPersonal = cuentaAutenticada?.estado === "personal";
+  const esMembresiaActiva =
+    cuentaAutenticada?.estado === "con_socio" &&
+    cuentaAutenticada.socio.estado === "aprobada" &&
+    cuentaAutenticada.socio.membresia_estado === "activa";
+
+  const resultadoContenido = await obtenerContenidoPublico();
+  const contenido = resultadoContenido.ok ? resultadoContenido.contenido : CONTENIDO_PUBLICO_VACIO;
 
   return (
-    <div className="min-h-dvh bg-background">
-      <header className="border-b border-line bg-surface">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-8">
-          <ClubBrand tone="default" />
-          <LogoutForm destino="/login" />
-        </div>
-      </header>
+    <PersonalShell
+      autenticado={!esAnonima}
+      seccionActiva="inicio"
+      permitirSolicitud={esCuentaPersonal}
+      permitirPortal={esMembresiaActiva}
+    >
+      <div className="space-y-10 sm:space-y-12 lg:space-y-16">
+        <HeroInstitucional autenticado={!esAnonima} />
 
-      <main className="mx-auto max-w-5xl px-5 py-10 sm:px-8 lg:py-14">
-        <Badge>Portal de socios</Badge>
-        <Heading as="h1" size="lg" className="mt-4">
-          Inicio
-        </Heading>
-        <Text tone="muted" className="mt-2 max-w-xl">
-          Sesión iniciada. Ya estás dentro de la app.
-        </Text>
+        {cuentaAutenticada ? <AccesoPersonal cuenta={cuentaAutenticada} /> : <AccesoPublico />}
 
-        <Card className="mt-8">
-          <CardHeader>
-            <CardTitle>Bienvenido/a al portal</CardTitle>
-            <CardDescription>
-              Las secciones de la app se van a habilitar en las próximas etapas.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Text size="sm" tone="muted">
-              Desde acá vas a poder consultar tus cuotas, tus pagos y la información de tu cuenta.
-            </Text>
-          </CardContent>
-        </Card>
-      </main>
-    </div>
+        <SeccionSponsors />
+
+        {resultadoContenido.ok ? (
+          <>
+            <SeccionNoticias noticias={contenido.noticias} />
+
+            <SeccionEventos eventos={contenido.eventos} />
+
+            <SeccionFiestas fiestas={contenido.fiestas} />
+
+            <div className="grid gap-10 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:gap-8">
+              <SeccionNovedades novedades={contenido.novedades} />
+              <SeccionPublicidades publicidades={contenido.publicidades} />
+            </div>
+          </>
+        ) : (
+          <Alert variant="error" title="No pudimos cargar las publicaciones">
+            El contenido institucional no está disponible en este momento. Intentá recargar la
+            página en unos minutos.
+          </Alert>
+        )}
+      </div>
+    </PersonalShell>
   );
 }

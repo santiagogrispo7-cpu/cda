@@ -4,6 +4,19 @@ import { getSesionVerificada } from "@/lib/auth/session-security";
 import { getSupabaseEnv } from "./env";
 
 const RECOVERY_ALLOWED_PATHS = new Set(["/auth/callback", "/restablecer-contrasena"]);
+// `/inicio` es público: solo se protegen las rutas privadas del espacio personal.
+const PERSONAL_PROTECTED_ROUTES = ["/solicitud", "/solicitud-pendiente", "/portal"] as const;
+
+/**
+ * Coincidencia segura por segmento: protege la ruta exacta y sus subrutas
+ * (`/portal`, `/portal/perfil`, etc.) sin afectar prefijos similares como
+ * `/portal-otro`.
+ */
+function esRutaPersonalProtegida(pathname: string): boolean {
+  return PERSONAL_PROTECTED_ROUTES.some(
+    (ruta) => pathname === ruta || pathname.startsWith(`${ruta}/`),
+  );
+}
 
 function redirectPreservingCookies(url: URL, source: NextResponse): NextResponse {
   const redirectResponse = NextResponse.redirect(url);
@@ -66,7 +79,7 @@ export async function updateSession(request: NextRequest) {
       return redirectPreservingCookies(new URL("/admin/login", request.url), supabaseResponse);
     }
 
-    if (pathname === "/inicio" || pathname === "/solicitud-pendiente") {
+    if (esRutaPersonalProtegida(pathname)) {
       return redirectPreservingCookies(new URL("/login", request.url), supabaseResponse);
     }
   }

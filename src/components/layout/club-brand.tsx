@@ -1,5 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
+import type { MouseEventHandler } from "react";
 import { cn } from "@/lib/cn";
 
 export type ClubBrandProps = {
@@ -9,6 +10,8 @@ export type ClubBrandProps = {
   subtitulo?: string;
   /** Si se indica, la marca funciona como enlace. */
   href?: string;
+  /** Acción adicional al pulsar la marca cuando funciona como enlace. */
+  onClick?: MouseEventHandler<HTMLAnchorElement>;
 };
 
 /**
@@ -20,6 +23,7 @@ export function ClubBrand({
   tone = "inverse",
   subtitulo,
   href,
+  onClick,
 }: ClubBrandProps) {
   const content = (
     <>
@@ -60,6 +64,7 @@ export function ClubBrand({
     return (
       <Link
         href={href}
+        onClick={onClick}
         className={cn(
           "inline-flex min-h-11 min-w-0 items-center gap-2.5 rounded-xl transition-opacity hover:opacity-90 sm:gap-3",
           className,
@@ -70,5 +75,9 @@ export function ClubBrand({
     );
   }
 
-  return <div className={cn("flex min-h-11 min-w-0 items-center gap-2.5 sm:gap-3", className)}>{content}</div>;
+  return (
+    <div className={cn("flex min-h-11 min-w-0 items-center gap-2.5 sm:gap-3", className)}>
+      {content}
+    </div>
+  );
 }

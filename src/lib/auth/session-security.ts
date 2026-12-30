@@ -17,7 +17,8 @@ export type SesionVerificada =
       claims: Record<string, unknown>;
       appMetadata: Record<string, unknown>;
     }
-  | { estado: "invalida" | "sin_sesion" };
+  | { estado: "invalida" }
+  | { estado: "sin_sesion" };
 
 export type ClienteSesion = {
   auth: {
@@ -26,6 +27,10 @@ export type ClienteSesion = {
       error: unknown;
     }>;
   };
+  rpc: (
+    nombre: string,
+    parametros?: Record<string, unknown>,
+  ) => PromiseLike<{ data: unknown; error: unknown }>;
 };
 
 function esObjeto(value: unknown): value is Record<string, unknown> {
@@ -66,6 +71,55 @@ export function clasificarAmr(amr: unknown): EstadoAmr {
   }
 
   return tieneRecovery ? "recuperacion" : "normal";
+}
+
+/**
+ * Indica si un AMR válido contiene un método puntual. Se usa para saber cuándo
+ * una sesión clasificada como normal podría tener además una autorización
+ * explícita de recuperación (GoTrue emite AMR `otp` para token_hash recovery).
+ */
+export function amrIncluyeMetodo(amr: unknown, metodoBuscado: string): boolean {
+  if (!Array.isArray(amr) || amr.length === 0) {
+    return false;
+  }
+
+  const objetivo = metodoBuscado.trim().toLowerCase();
+  if (!objetivo) {
+    return false;
+  }
+
+  for (const entrada of amr) {
+    let metodo: string;
+
+    if (typeof entrada === "string") {
+      metodo = entrada;
+    } else if (esObjeto(entrada) && typeof entrada.method === "string") {
+      metodo = entrada.method;
+    } else {
+      return false;
+    }
+
+    const normalizado = metodo.trim().toLowerCase();
+    if (!normalizado) {
+      return false;
+    }
+
+    if (normalizado === objetivo) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+export function getSessionIdDeClaims(claims: Record<string, unknown>): string | null {
+  const sessionId = claims.session_id;
+  if (typeof sessionId !== "string") {
+    return null;
+  }
+
+  const normalizado = sessionId.trim();
+  return normalizado ? normalizado : null;
 }
 
 /**
@@ -132,10 +186,66 @@ function esErrorSinSesion(error: unknown): boolean {
   );
 }
 
+type ResultadoPredicadoRecuperacion = "verdadero" | "falso" | "error";
+
+type PredicadoRecuperacion =
+  | "sesion_recuperacion_autorizada"
+  | "sesion_recuperacion_registrada";
+
+async function consultarPredicadoRecuperacion(
+  cliente: ClienteSesion,
+  nombre: PredicadoRecuperacion,
+): Promise<ResultadoPredicadoRecuperacion> {
+  const mensajes =
+    nombre === "sesion_recuperacion_autorizada"
+      ? {
+          error: "Error al verificar la autorización de recuperación.",
+          respuestaInvalida:
+            "La verificación de la autorización de recuperación devolvió un valor inválido.",
+          inesperado:
+            "Error inesperado al verificar la autorización de recuperación.",
+        }
+      : {
+          error: "Error al verificar el registro de recuperación.",
+          respuestaInvalida:
+            "La verificación del registro de recuperación devolvió un valor inválido.",
+          inesperado:
+            "Error inesperado al verificar el registro de recuperación.",
+        };
+
+  try {
+    const { data, error } = await cliente.rpc(nombre);
+
+    if (error) {
+      console.error(mensajes.error, getErrorMetadata(error));
+      return "error";
+    }
+
+    if (data === true) {
+      return "verdadero";
+    }
+
+    if (data === false) {
+      return "falso";
+    }
+
+    console.error(mensajes.respuestaInvalida);
+    return "error";
+  } catch (error) {
+    console.error(mensajes.inesperado, getErrorMetadata(error));
+    return "error";
+  }
+}
+
 /**
  * Verifica la sesión usando `getClaims()` (JWT firmado por Supabase) y la
- * clasifica según los claims y el AMR. Ante errores o excepciones deniega de
- * forma segura sin exponer tokens ni datos personales en los logs.
+ * clasifica según los claims, el AMR y la autorización privada de recuperación.
+ * Un AMR `otp` solo se considera recuperación si la base confirma una
+ * autorización vigente para el usuario y session_id exactos del JWT. Si la
+ * sesión ya fue registrada como recuperación pero su autorización venció o se
+ * revocó, se invalida para impedir que se degrade a una sesión normal. Ante
+ * errores o excepciones deniega de forma segura sin exponer tokens ni datos
+ * personales en los logs.
  */
 export async function getSesionVerificada(
   cliente: ClienteSesion,
@@ -165,8 +275,35 @@ export async function getSesionVerificada(
       return { estado: "invalida" };
     }
 
+    let estado = clasificacion.estado;
+
+    if (
+      estado === "normal" &&
+      amrIncluyeMetodo(clasificacion.claims.amr, "otp")
+    ) {
+      const autorizacion = await consultarPredicadoRecuperacion(
+        cliente,
+        "sesion_recuperacion_autorizada",
+      );
+      if (autorizacion === "error") {
+        return { estado: "invalida" };
+      }
+
+      if (autorizacion === "verdadero") {
+        estado = "recuperacion";
+      } else {
+        const registro = await consultarPredicadoRecuperacion(
+          cliente,
+          "sesion_recuperacion_registrada",
+        );
+        if (registro === "error" || registro === "verdadero") {
+          return { estado: "invalida" };
+        }
+      }
+    }
+
     return {
-      estado: clasificacion.estado,
+      estado,
       userId: clasificacion.userId,
       claims: clasificacion.claims,
       appMetadata: clasificacion.appMetadata,

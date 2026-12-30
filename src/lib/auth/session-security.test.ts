@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  amrIncluyeMetodo,
   clasificarAmr,
   clasificarClaims,
+  getSessionIdDeClaims,
   getSesionVerificada,
   type ClienteSesion,
 } from "./session-security";
@@ -42,6 +44,44 @@ describe("clasificarAmr", () => {
     ["entrada malformada seguida de recovery", ["", "recovery"]],
   ])("clasifica fail-closed como inválida %s", (_caso, amr) => {
     expect(clasificarAmr(amr)).toBe("invalida");
+  });
+});
+
+describe("amrIncluyeMetodo", () => {
+  it.each([
+    [[{ method: "otp" }], "otp", true],
+    [["otp"], "OTP", true],
+    [[{ method: "password" }, { method: " otp " }], "otp", true],
+    [[{ method: "password" }], "otp", false],
+    [[{ method: "recovery" }], "otp", false],
+  ])("detecta el método en %j", (amr, metodo, esperado) => {
+    expect(amrIncluyeMetodo(amr, metodo)).toBe(esperado);
+  });
+
+  it.each([
+    ["undefined", undefined],
+    ["vacío", []],
+    ["malformado", [null]],
+    ["method no textual", [{ method: 1 }]],
+  ])("devuelve false ante AMR %s", (_caso, amr) => {
+    expect(amrIncluyeMetodo(amr, "otp")).toBe(false);
+  });
+});
+
+describe("getSessionIdDeClaims", () => {
+  it("extrae un session_id textual no vacío", () => {
+    expect(
+      getSessionIdDeClaims({ session_id: "  11111111-1111-4111-8111-111111111111  " }),
+    ).toBe("11111111-1111-4111-8111-111111111111");
+  });
+
+  it.each([
+    ["ausente", {}],
+    ["nulo", { session_id: null }],
+    ["numérico", { session_id: 1 }],
+    ["vacío", { session_id: "   " }],
+  ])("devuelve null si el session_id está %s", (_caso, claims) => {
+    expect(getSessionIdDeClaims(claims)).toBeNull();
   });
 });
 
@@ -110,15 +150,25 @@ describe("clasificarClaims", () => {
   });
 });
 
-function crearCliente(response: {
-  data: { claims: unknown } | null;
-  error: unknown;
-}): ClienteSesion {
-  return { auth: { getClaims: vi.fn().mockResolvedValue(response) } };
+function crearCliente(
+  response: {
+    data: { claims: unknown } | null;
+    error: unknown;
+  },
+  rpc: ClienteSesion["rpc"] = vi
+    .fn()
+    .mockResolvedValue({ data: false, error: null }) as unknown as ClienteSesion["rpc"],
+): ClienteSesion {
+  return { auth: { getClaims: vi.fn().mockResolvedValue(response) }, rpc };
 }
 
 function crearClienteQueRechaza(error: unknown): ClienteSesion {
-  return { auth: { getClaims: vi.fn().mockRejectedValue(error) } };
+  return {
+    auth: { getClaims: vi.fn().mockRejectedValue(error) },
+    rpc: vi
+      .fn()
+      .mockResolvedValue({ data: false, error: null }) as unknown as ClienteSesion["rpc"],
+  };
 }
 
 describe("getSesionVerificada", () => {
@@ -165,6 +215,280 @@ describe("getSesionVerificada", () => {
       claims,
       appMetadata: {},
     });
+  });
+
+  it("no consulta la autorización de recuperación cuando el AMR ya es recovery", async () => {
+    const claims = {
+      sub: "user-1",
+      session_id: "11111111-1111-4111-8111-111111111111",
+      amr: [{ method: "recovery" }],
+      app_metadata: {},
+    };
+    const rpc = vi.fn().mockResolvedValue({ data: true, error: null });
+
+    await expect(
+      getSesionVerificada(
+        crearCliente({ data: { claims }, error: null }, rpc as unknown as ClienteSesion["rpc"]),
+      ),
+    ).resolves.toMatchObject({ estado: "recuperacion" });
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("no consulta la autorización de recuperación para una sesión con AMR password", async () => {
+    const claims = {
+      sub: "user-1",
+      session_id: "11111111-1111-4111-8111-111111111111",
+      amr: [{ method: "password" }],
+      app_metadata: {},
+    };
+    const rpc = vi.fn().mockResolvedValue({ data: true, error: null });
+
+    await expect(
+      getSesionVerificada(
+        crearCliente({ data: { claims }, error: null }, rpc as unknown as ClienteSesion["rpc"]),
+      ),
+    ).resolves.toMatchObject({ estado: "normal" });
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("reconoce como recuperación una sesión otp autorizada por la base", async () => {
+    const claims = {
+      sub: "user-1",
+      session_id: "11111111-1111-4111-8111-111111111111",
+      amr: [{ method: "otp" }],
+      app_metadata: {},
+    };
+    const rpc = vi.fn().mockResolvedValue({ data: true, error: null });
+
+    await expect(
+      getSesionVerificada(
+        crearCliente({ data: { claims }, error: null }, rpc as unknown as ClienteSesion["rpc"]),
+      ),
+    ).resolves.toEqual({
+      estado: "recuperacion",
+      userId: "user-1",
+      claims,
+      appMetadata: {},
+    });
+    expect(rpc).toHaveBeenCalledWith("sesion_recuperacion_autorizada");
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).not.toHaveBeenCalledWith("sesion_recuperacion_registrada");
+  });
+
+  it("mantiene como normal una sesión otp sin autorización ni registro de recuperación", async () => {
+    const claims = {
+      sub: "user-1",
+      session_id: "11111111-1111-4111-8111-111111111111",
+      amr: [{ method: "otp" }],
+      app_metadata: {},
+    };
+    const rpc = vi.fn().mockResolvedValue({ data: false, error: null });
+
+    await expect(
+      getSesionVerificada(
+        crearCliente({ data: { claims }, error: null }, rpc as unknown as ClienteSesion["rpc"]),
+      ),
+    ).resolves.toEqual({
+      estado: "normal",
+      userId: "user-1",
+      claims,
+      appMetadata: {},
+    });
+    expect(rpc).toHaveBeenCalledWith("sesion_recuperacion_autorizada");
+    expect(rpc).toHaveBeenCalledWith("sesion_recuperacion_registrada");
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(consoleErrorSpy).not.toHaveBeenCalled();
+  });
+
+  it("invalida una sesión otp registrada como recuperación cuya autorización venció o fue revocada", async () => {
+    const claims = {
+      sub: "user-1",
+      session_id: "11111111-1111-4111-8111-111111111111",
+      amr: [{ method: "otp" }],
+      app_metadata: {},
+    };
+    const rpc = vi.fn().mockImplementation(async (nombre: string) => ({
+      data: nombre === "sesion_recuperacion_registrada",
+      error: null,
+    }));
+
+    await expect(
+      getSesionVerificada(
+        crearCliente({ data: { claims }, error: null }, rpc as unknown as ClienteSesion["rpc"]),
+      ),
+    ).resolves.toEqual({ estado: "invalida" });
+    expect(rpc).toHaveBeenCalledWith("sesion_recuperacion_autorizada");
+    expect(rpc).toHaveBeenCalledWith("sesion_recuperacion_registrada");
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(consoleErrorSpy).not.toHaveBeenCalled();
+  });
+
+  it("deniega de forma segura si falla la consulta de registro de recuperación", async () => {
+    const claims = {
+      sub: "user-1",
+      session_id: "11111111-1111-4111-8111-111111111111",
+      amr: [{ method: "otp" }],
+      app_metadata: {},
+    };
+    const rpc = vi.fn().mockImplementation(async (nombre: string) => {
+      if (nombre === "sesion_recuperacion_registrada") {
+        return {
+          data: null,
+          error: { status: 500, code: "unexpected", message: "token secreto" },
+        };
+      }
+      return { data: false, error: null };
+    });
+
+    await expect(
+      getSesionVerificada(
+        crearCliente({ data: { claims }, error: null }, rpc as unknown as ClienteSesion["rpc"]),
+      ),
+    ).resolves.toEqual({ estado: "invalida" });
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      "Error al verificar el registro de recuperación.",
+      { status: 500, code: "unexpected" },
+    );
+    expect(JSON.stringify(consoleErrorSpy.mock.calls)).not.toContain("token secreto");
+  });
+
+  it.each([null, "true", 1])(
+    "deniega si el registro de recuperación devuelve un valor inválido (%j)",
+    async (data) => {
+      const claims = {
+        sub: "user-1",
+        session_id: "11111111-1111-4111-8111-111111111111",
+        amr: [{ method: "otp" }],
+        app_metadata: {},
+      };
+      const rpc = vi.fn().mockImplementation(async (nombre: string) => ({
+        data: nombre === "sesion_recuperacion_autorizada" ? false : data,
+        error: null,
+      }));
+
+      await expect(
+        getSesionVerificada(
+          crearCliente({ data: { claims }, error: null }, rpc as unknown as ClienteSesion["rpc"]),
+        ),
+      ).resolves.toEqual({ estado: "invalida" });
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        "La verificación del registro de recuperación devolvió un valor inválido.",
+      );
+    },
+  );
+
+  it("deniega de forma segura si la consulta de registro lanza una excepción", async () => {
+    const claims = {
+      sub: "user-1",
+      session_id: "11111111-1111-4111-8111-111111111111",
+      amr: [{ method: "otp" }],
+      app_metadata: {},
+    };
+    const rpc = vi.fn().mockImplementation(async (nombre: string) => {
+      if (nombre === "sesion_recuperacion_registrada") {
+        throw new Error("fallo con token-secreto");
+      }
+      return { data: false, error: null };
+    });
+
+    await expect(
+      getSesionVerificada(
+        crearCliente({ data: { claims }, error: null }, rpc as unknown as ClienteSesion["rpc"]),
+      ),
+    ).resolves.toEqual({ estado: "invalida" });
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      "Error inesperado al verificar el registro de recuperación.",
+      { status: undefined, code: undefined },
+    );
+    expect(JSON.stringify(consoleErrorSpy.mock.calls)).not.toContain("token-secreto");
+  });
+
+  it("deniega de forma segura si falla la consulta de autorización de recuperación", async () => {
+    const rpc = vi.fn().mockResolvedValue({
+      data: null,
+      error: { status: 500, code: "unexpected", message: "token secreto" },
+    });
+
+    await expect(
+      getSesionVerificada(
+        crearCliente(
+          {
+            data: {
+              claims: {
+                sub: "user-1",
+                session_id: "11111111-1111-4111-8111-111111111111",
+                amr: [{ method: "otp" }],
+                app_metadata: {},
+              },
+            },
+            error: null,
+          },
+          rpc as unknown as ClienteSesion["rpc"],
+        ),
+      ),
+    ).resolves.toEqual({ estado: "invalida" });
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      "Error al verificar la autorización de recuperación.",
+      { status: 500, code: "unexpected" },
+    );
+    expect(JSON.stringify(consoleErrorSpy.mock.calls)).not.toContain("token secreto");
+  });
+
+  it.each([null, "true", 1])(
+    "deniega si la autorización de recuperación devuelve un valor inválido (%j)",
+    async (data) => {
+      const rpc = vi.fn().mockResolvedValue({ data, error: null });
+
+      await expect(
+        getSesionVerificada(
+          crearCliente(
+            {
+              data: {
+                claims: {
+                  sub: "user-1",
+                  session_id: "11111111-1111-4111-8111-111111111111",
+                  amr: [{ method: "otp" }],
+                  app_metadata: {},
+                },
+              },
+              error: null,
+            },
+            rpc as unknown as ClienteSesion["rpc"],
+          ),
+        ),
+      ).resolves.toEqual({ estado: "invalida" });
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        "La verificación de la autorización de recuperación devolvió un valor inválido.",
+      );
+    },
+  );
+
+  it("deniega de forma segura si la consulta de autorización lanza una excepción", async () => {
+    const rpc = vi.fn().mockRejectedValue(new Error("fallo con token-secreto"));
+
+    await expect(
+      getSesionVerificada(
+        crearCliente(
+          {
+            data: {
+              claims: {
+                sub: "user-1",
+                session_id: "11111111-1111-4111-8111-111111111111",
+                amr: [{ method: "otp" }],
+                app_metadata: {},
+              },
+            },
+            error: null,
+          },
+          rpc as unknown as ClienteSesion["rpc"],
+        ),
+      ),
+    ).resolves.toEqual({ estado: "invalida" });
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      "Error inesperado al verificar la autorización de recuperación.",
+      { status: undefined, code: undefined },
+    );
+    expect(JSON.stringify(consoleErrorSpy.mock.calls)).not.toContain("token-secreto");
   });
 
   it.each([

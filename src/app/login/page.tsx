@@ -23,14 +23,6 @@ function getCallbackErrorMessage(error: string | undefined) {
     };
   }
 
-  if (error === "registro") {
-    return {
-      title: "No encontramos tu solicitud",
-      message:
-        "Confirmamos tu correo, pero no encontramos tu solicitud de socio. Comunicate con la administración del club.",
-    };
-  }
-
   return null;
 }
 
@@ -40,10 +32,10 @@ export default async function LoginPage({ searchParams }: LoginPageProps = {}) {
   const contrasenaActualizada = params["contrasena-actualizada"] === "1";
 
   return (
-    <AuthShell subtitle="Portal de socios" footnote="Cuenta personal">
+    <AuthShell subtitle="Cuenta personal" footnote="Acceso privado">
       <AuthCard
         title="Iniciar sesión"
-        description="Ingresá a tu cuenta de socio con tu correo electrónico y contraseña."
+        description="Ingresá a tu cuenta personal con tu correo electrónico y contraseña."
         footer={
           <>
             ¿Todavía no tenés cuenta? <TextLink href="/crear-cuenta">Crear cuenta</TextLink>

@@ -23,14 +23,11 @@ const MENSAJE_CREDENCIALES = "El correo electrónico o la contraseña no son cor
 const MENSAJE_CORREO_NO_CONFIRMADO =
   "Tenés que confirmar tu correo electrónico antes de iniciar sesión. Revisá tu bandeja de entrada.";
 const MENSAJE_RATE_LIMIT = "Demasiados intentos. Esperá unos minutos y volvé a intentar.";
-const MENSAJE_ERROR_GENERAL =
-  "No pudimos iniciar sesión. Intentá nuevamente en unos minutos.";
+const MENSAJE_ERROR_GENERAL = "No pudimos iniciar sesión. Intentá nuevamente en unos minutos.";
 const MENSAJE_SIN_PERMISO_ADMIN =
   "Esta cuenta no tiene permiso para acceder al panel administrativo.";
 const MENSAJE_ACCESO_ADMIN_BLOQUEADO =
   "El acceso administrativo está bloqueado porque hay una recuperación de contraseña en curso. Completá el restablecimiento con el enlace enviado o solicitá uno nuevo.";
-const MENSAJE_SIN_SOLICITUD =
-  "Esta cuenta no tiene una solicitud de socio asociada. Si sos parte del personal del club, ingresá por el acceso administrativo.";
 
 type AuthErrorMock = {
   message?: string;
@@ -38,9 +35,17 @@ type AuthErrorMock = {
   code?: string;
 };
 
+const OTP_CLAIMS = {
+  sub: "user-1",
+  session_id: "11111111-1111-4111-8111-111111111111",
+  amr: [{ method: "otp" }],
+  app_metadata: {},
+};
+
 function normalClaims(user: { id: string; app_metadata?: Record<string, unknown> }) {
   return {
     sub: user.id,
+    session_id: "22222222-2222-4222-8222-222222222222",
     amr: [{ method: "password" }],
     app_metadata: user.app_metadata ?? {},
   };
@@ -60,12 +65,15 @@ function mockSupabase(
     bloqueoData?: unknown;
     bloqueoError?: unknown;
     bloqueoRejects?: boolean;
+    autorizacionRecuperacion?: unknown;
+    autorizacionError?: unknown;
+    autorizacionRejects?: boolean;
+    registroRecuperacion?: unknown;
+    registroError?: unknown;
+    registroRejects?: boolean;
   } = {},
 ) {
-  const user =
-    options.user === undefined
-      ? { id: "user-1", app_metadata: {} }
-      : options.user;
+  const user = options.user === undefined ? { id: "user-1", app_metadata: {} } : options.user;
 
   const signInWithPassword = vi.fn().mockResolvedValue({
     data: { user: options.authError ? null : user },
@@ -73,17 +81,19 @@ function mockSupabase(
   });
   const signOut = vi.fn().mockResolvedValue({ error: options.signOutError ?? null });
 
-  const getClaims = vi.fn().mockResolvedValue(
-    options.claimsError
-      ? { data: null, error: options.claimsError }
-      : options.claimsData !== undefined
-        ? options.claimsData
-        : user && options.claims === undefined
-          ? { data: { claims: normalClaims(user) }, error: null }
-          : options.claims !== undefined
-            ? { data: { claims: options.claims }, error: null }
-            : { data: null, error: null },
-  );
+  const getClaims = vi
+    .fn()
+    .mockResolvedValue(
+      options.claimsError
+        ? { data: null, error: options.claimsError }
+        : options.claimsData !== undefined
+          ? options.claimsData
+          : user && options.claims === undefined
+            ? { data: { claims: normalClaims(user) }, error: null }
+            : options.claims !== undefined
+              ? { data: { claims: options.claims }, error: null }
+              : { data: null, error: null },
+    );
 
   const defaultRow = options.row === undefined ? { estado: "aprobada" } : options.row;
   const maybeSingle = vi.fn().mockResolvedValue({
@@ -94,6 +104,37 @@ function mockSupabase(
   const select = vi.fn().mockReturnValue({ eq });
   const from = vi.fn().mockReturnValue({ select });
   const rpc = vi.fn().mockImplementation(async (name: string) => {
+    if (name === "sesion_recuperacion_autorizada") {
+      if (options.autorizacionRejects) {
+        throw new Error("fallo con token secreto");
+      }
+
+      if (options.autorizacionError !== undefined) {
+        return { data: null, error: options.autorizacionError };
+      }
+
+      return {
+        data:
+          options.autorizacionRecuperacion === undefined ? false : options.autorizacionRecuperacion,
+        error: null,
+      };
+    }
+
+    if (name === "sesion_recuperacion_registrada") {
+      if (options.registroRejects) {
+        throw new Error("fallo con token secreto");
+      }
+
+      if (options.registroError !== undefined) {
+        return { data: null, error: options.registroError };
+      }
+
+      return {
+        data: options.registroRecuperacion === undefined ? false : options.registroRecuperacion,
+        error: null,
+      };
+    }
+
     if (name !== "acceso_administrativo_bloqueado") {
       return { data: null, error: null };
     }
@@ -154,77 +195,130 @@ describe("iniciarSesion", () => {
     expect(createClientMock).not.toHaveBeenCalled();
   });
 
-  it("inicia sesión de un socio aprobado y lo redirige al inicio", async () => {
-    const { signInWithPassword, getClaims, from, eq } = mockSupabase({
-      row: { estado: "aprobada" },
+  it("inicia sesión de una cuenta personal sin consultar socios y la redirige al inicio", async () => {
+    const { signInWithPassword, getClaims, from, signOut, rpc } = mockSupabase({
+      row: null,
+      skipRow: true,
     });
 
     const result = await iniciarSesion(
-      { email: "  socio@club.org  ", password: "ClaveSegura1" },
+      { email: "  persona@club.org  ", password: "ClaveSegura1" },
       "socio",
     );
 
     expect(result).toEqual({ ok: true, redirectTo: "/inicio" });
     expect(signInWithPassword).toHaveBeenCalledWith({
-      email: "socio@club.org",
+      email: "persona@club.org",
       password: "ClaveSegura1",
     });
     expect(getClaims).toHaveBeenCalledTimes(1);
-    expect(from).toHaveBeenCalledWith("socios");
-    expect(eq).toHaveBeenCalledWith("user_id", "user-1");
-  });
-
-  it.each(["pendiente", "rechazada", "expirada"] as const)(
-    "redirige a la vista de estado al socio con solicitud %s",
-    async (estado) => {
-      mockSupabase({ row: { estado } });
-
-      const result = await iniciarSesion(VALID_INPUT, "socio");
-
-      expect(result).toEqual({ ok: true, redirectTo: "/solicitud-pendiente" });
-    },
-  );
-
-  it("cierra la sesión local y avisa si la cuenta no tiene solicitud de socio", async () => {
-    const { signOut } = mockSupabase({ skipRow: true });
-
-    const result = await iniciarSesion(VALID_INPUT, "socio");
-
-    expect(result).toEqual({ ok: false, message: MENSAJE_SIN_SOLICITUD });
-    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
-  });
-
-  it("cierra la sesión local si falla la consulta de la solicitud", async () => {
-    const { signOut } = mockSupabase({
-      row: null,
-      rowError: { message: "error de base" },
-    });
-
-    const result = await iniciarSesion(VALID_INPUT, "socio");
-
-    expect(result).toEqual({
-      ok: false,
-      message: "No pudimos verificar tu solicitud de socio. Intentá nuevamente en unos minutos.",
-    });
-    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
-    expect(consoleErrorSpy).toHaveBeenCalled();
-  });
-
-  it("cierra la sesión local si el estado de la solicitud es inválido", async () => {
-    const { signOut } = mockSupabase({ row: { estado: "desconocido" } });
-
-    const result = await iniciarSesion(VALID_INPUT, "socio");
-
-    expect(result).toEqual({
-      ok: false,
-      message: "No pudimos verificar tu solicitud de socio. Intentá nuevamente en unos minutos.",
-    });
-    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
+    expect(rpc).not.toHaveBeenCalledWith("sesion_recuperacion_autorizada");
+    expect(from).not.toHaveBeenCalled();
+    expect(signOut).not.toHaveBeenCalled();
   });
 
   it.each([
-    [{ code: "invalid_credentials", message: "Invalid login credentials", status: 400 }, MENSAJE_CREDENCIALES],
-    [{ code: "email_not_confirmed", message: "Email not confirmed", status: 400 }, MENSAJE_CORREO_NO_CONFIRMADO],
+    [
+      "una sesión OTP autorizada como recuperación",
+      { autorizacionRecuperacion: true },
+      false,
+      false,
+      false,
+    ],
+    [
+      "una sesión OTP sin autorización ni registro de recuperación",
+      { autorizacionRecuperacion: false, registroRecuperacion: false },
+      true,
+      false,
+      true,
+    ],
+    [
+      "una sesión OTP registrada cuya autorización venció o fue revocada",
+      { autorizacionRecuperacion: false, registroRecuperacion: true },
+      false,
+      false,
+      true,
+    ],
+    [
+      "una sesión OTP con error al consultar autorización",
+      {
+        autorizacionError: {
+          status: 500,
+          code: "unexpected",
+          message: "token secreto",
+        },
+      },
+      false,
+      true,
+      false,
+    ],
+    [
+      "una sesión OTP con error al consultar registro",
+      {
+        autorizacionRecuperacion: false,
+        registroError: {
+          status: 500,
+          code: "unexpected",
+          message: "token secreto",
+        },
+      },
+      false,
+      true,
+      true,
+    ],
+  ])(
+    "clasifica correctamente el inicio de sesión con AMR otp ante %s",
+    async (_caso, authOptions, permitido, esperaErrorLog, consultaRegistro) => {
+      const { from, signOut, rpc } = mockSupabase({
+        claims: OTP_CLAIMS,
+        ...authOptions,
+      });
+
+      const result = await iniciarSesion(VALID_INPUT, "socio");
+
+      expect(rpc).toHaveBeenCalledWith("sesion_recuperacion_autorizada");
+      if (consultaRegistro) {
+        expect(rpc).toHaveBeenCalledWith("sesion_recuperacion_registrada");
+      } else {
+        expect(rpc).not.toHaveBeenCalledWith("sesion_recuperacion_registrada");
+      }
+      if (permitido) {
+        expect(result).toEqual({ ok: true, redirectTo: "/inicio" });
+        expect(from).not.toHaveBeenCalled();
+        expect(signOut).not.toHaveBeenCalled();
+      } else {
+        expect(result).toEqual({ ok: false, message: MENSAJE_ERROR_GENERAL });
+        expect(from).not.toHaveBeenCalled();
+        expect(signOut).toHaveBeenCalledWith({ scope: "local" });
+      }
+
+      if (esperaErrorLog) {
+        expect(consoleErrorSpy).toHaveBeenCalled();
+        expect(JSON.stringify(consoleErrorSpy.mock.calls)).not.toContain("token secreto");
+      } else {
+        expect(consoleErrorSpy).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  it("redirige al inicio a una cuenta con socio aprobado sin consultar la tabla socios", async () => {
+    const { from } = mockSupabase({ row: { estado: "aprobada" } });
+
+    const result = await iniciarSesion(VALID_INPUT, "socio");
+
+    expect(result).toEqual({ ok: true, redirectTo: "/inicio" });
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      { code: "invalid_credentials", message: "Invalid login credentials", status: 400 },
+      MENSAJE_CREDENCIALES,
+    ],
+    [
+      { code: "email_not_confirmed", message: "Email not confirmed", status: 400 },
+      MENSAJE_CORREO_NO_CONFIRMADO,
+    ],
     [{ status: 429 }, MENSAJE_RATE_LIMIT],
   ])("traduce el error de autenticación %j a un mensaje seguro", async (error, message) => {
     mockSupabase({ authError: error });
@@ -242,10 +336,10 @@ describe("iniciarSesion", () => {
     const result = await iniciarSesion(VALID_INPUT, "socio");
 
     expect(result).toEqual({ ok: false, message: MENSAJE_ERROR_GENERAL });
-    expect(consoleErrorSpy).toHaveBeenCalledWith(
-      "Error al iniciar sesión en Supabase Auth.",
-      { status: 500, code: "unexpected" },
-    );
+    expect(consoleErrorSpy).toHaveBeenCalledWith("Error al iniciar sesión en Supabase Auth.", {
+      status: 500,
+      code: "unexpected",
+    });
     expect(JSON.stringify(consoleErrorSpy.mock.calls)).not.toContain(VALID_INPUT.password);
   });
 
@@ -265,19 +359,14 @@ describe("iniciarSesion", () => {
     },
   );
 
-  it("informa que contenido no tiene sección disponible sin cerrar la sesión", async () => {
+  it("redirige al panel de contenido sin cerrar la sesión para admin_contenido", async () => {
     const { from, signOut, rpc } = mockSupabase({
       user: { id: "contenido-1", app_metadata: { role: "admin_contenido" } },
     });
 
     const result = await iniciarSesion(VALID_INPUT, "admin");
 
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.redirectTo).toBeNull();
-      expect(result.message).toMatch(/administración de contenido/i);
-      expect(result.message).toMatch(/todavía no está disponible/i);
-    }
+    expect(result).toEqual({ ok: true, redirectTo: "/admin/contenido" });
     expect(rpc).toHaveBeenCalledWith("acceso_administrativo_bloqueado");
     expect(from).not.toHaveBeenCalled();
     expect(signOut).not.toHaveBeenCalled();
@@ -387,18 +476,15 @@ describe("iniciarSesion", () => {
         app_metadata: {},
       },
     ],
-  ])(
-    "deniega el inicio de sesión y cierra la sesión local con %s",
-    async (_caso, claims) => {
-      const { from, signOut } = mockSupabase({ claims });
+  ])("deniega el inicio de sesión y cierra la sesión local con %s", async (_caso, claims) => {
+    const { from, signOut } = mockSupabase({ claims });
 
-      const result = await iniciarSesion(VALID_INPUT, "socio");
+    const result = await iniciarSesion(VALID_INPUT, "socio");
 
-      expect(result).toEqual({ ok: false, message: MENSAJE_ERROR_GENERAL });
-      expect(from).not.toHaveBeenCalled();
-      expect(signOut).toHaveBeenCalledWith({ scope: "local" });
-    },
-  );
+    expect(result).toEqual({ ok: false, message: MENSAJE_ERROR_GENERAL });
+    expect(from).not.toHaveBeenCalled();
+    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
+  });
 
   it("deniega el acceso administrativo si la sesión verificada es de recuperación", async () => {
     const { from, signOut, rpc } = mockSupabase({
@@ -415,6 +501,70 @@ describe("iniciarSesion", () => {
     expect(rpc).not.toHaveBeenCalled();
     expect(from).not.toHaveBeenCalled();
     expect(signOut).toHaveBeenCalledWith({ scope: "local" });
+  });
+
+  it("deniega el acceso administrativo si una sesión OTP está autorizada como recuperación", async () => {
+    const { from, signOut, rpc } = mockSupabase({
+      claims: {
+        sub: "admin-1",
+        session_id: "33333333-3333-4333-8333-333333333333",
+        amr: [{ method: "otp" }],
+        app_metadata: { role: "admin_general" },
+      },
+      autorizacionRecuperacion: true,
+    });
+
+    const result = await iniciarSesion(VALID_INPUT, "admin");
+
+    expect(result).toEqual({ ok: false, message: MENSAJE_ERROR_GENERAL });
+    expect(rpc).toHaveBeenCalledWith("sesion_recuperacion_autorizada");
+    expect(rpc).not.toHaveBeenCalledWith("acceso_administrativo_bloqueado");
+    expect(from).not.toHaveBeenCalled();
+    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
+  });
+
+  it("deniega el acceso administrativo con una sesión OTP registrada cuya autorización venció o fue revocada", async () => {
+    const { from, signOut, rpc } = mockSupabase({
+      claims: {
+        sub: "admin-1",
+        session_id: "55555555-5555-4555-8555-555555555555",
+        amr: [{ method: "otp" }],
+        app_metadata: { role: "admin_general" },
+      },
+      autorizacionRecuperacion: false,
+      registroRecuperacion: true,
+    });
+
+    const result = await iniciarSesion(VALID_INPUT, "admin");
+
+    expect(result).toEqual({ ok: false, message: MENSAJE_ERROR_GENERAL });
+    expect(rpc).toHaveBeenCalledWith("sesion_recuperacion_autorizada");
+    expect(rpc).toHaveBeenCalledWith("sesion_recuperacion_registrada");
+    expect(rpc).not.toHaveBeenCalledWith("acceso_administrativo_bloqueado");
+    expect(from).not.toHaveBeenCalled();
+    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
+  });
+
+  it("permite el acceso administrativo con una sesión OTP sin autorización ni registro de recuperación", async () => {
+    const { from, signOut, rpc } = mockSupabase({
+      claims: {
+        sub: "admin-1",
+        session_id: "44444444-4444-4444-8444-444444444444",
+        amr: [{ method: "otp" }],
+        app_metadata: { role: "admin_general" },
+      },
+      autorizacionRecuperacion: false,
+      registroRecuperacion: false,
+    });
+
+    const result = await iniciarSesion(VALID_INPUT, "admin");
+
+    expect(result).toEqual({ ok: true, redirectTo: "/admin/solicitudes" });
+    expect(rpc).toHaveBeenCalledWith("sesion_recuperacion_autorizada");
+    expect(rpc).toHaveBeenCalledWith("sesion_recuperacion_registrada");
+    expect(rpc).toHaveBeenCalledWith("acceso_administrativo_bloqueado");
+    expect(from).not.toHaveBeenCalled();
+    expect(signOut).not.toHaveBeenCalled();
   });
 
   it("deniega el acceso administrativo si getClaims devuelve error sin consultar el bloqueo", async () => {

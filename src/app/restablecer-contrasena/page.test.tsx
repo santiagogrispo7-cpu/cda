@@ -25,15 +25,33 @@ const NORMAL_CLAIMS = {
   app_metadata: {},
 };
 
+const OTP_RECOVERY_CLAIMS = {
+  sub: "user-1",
+  session_id: "11111111-1111-4111-8111-111111111111",
+  amr: [{ method: "otp" }],
+  app_metadata: {},
+};
+
 function mockClaims(
   response: { data: { claims: unknown } | null; error: unknown } = {
     data: { claims: RECOVERY_CLAIMS },
     error: null,
   },
+  autorizacion: { data: unknown; error: unknown } = { data: false, error: null },
+  registro: { data: unknown; error: unknown } = { data: false, error: null },
 ) {
   const getClaims = vi.fn().mockResolvedValue(response);
-  createClientMock.mockResolvedValue({ auth: { getClaims } } as never);
-  return { getClaims };
+  const rpc = vi.fn().mockImplementation(async (nombre: string) => {
+    if (nombre === "sesion_recuperacion_autorizada") {
+      return autorizacion;
+    }
+    if (nombre === "sesion_recuperacion_registrada") {
+      return registro;
+    }
+    return { data: null, error: null };
+  });
+  createClientMock.mockResolvedValue({ auth: { getClaims }, rpc } as never);
+  return { getClaims, rpc };
 }
 
 describe("RestablecerContrasenaPage", () => {
@@ -60,6 +78,140 @@ describe("RestablecerContrasenaPage", () => {
       "/login",
     );
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("muestra el formulario para una sesión OTP autorizada como recuperación", async () => {
+    const { rpc } = mockClaims(
+      { data: { claims: OTP_RECOVERY_CLAIMS }, error: null },
+      { data: true, error: null },
+    );
+
+    render(
+      await RestablecerContrasenaPage({
+        searchParams: Promise.resolve({}),
+      }),
+    );
+
+    expect(rpc).toHaveBeenCalledWith("sesion_recuperacion_autorizada");
+    expect(rpc).not.toHaveBeenCalledWith("sesion_recuperacion_registrada");
+    expect(screen.getByLabelText("Contraseña nueva")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("deniega el formulario para una sesión OTP sin autorización ni registro de recuperación", async () => {
+    const { rpc } = mockClaims(
+      { data: { claims: OTP_RECOVERY_CLAIMS }, error: null },
+      { data: false, error: null },
+    );
+
+    render(
+      await RestablecerContrasenaPage({
+        searchParams: Promise.resolve({}),
+      }),
+    );
+
+    expect(rpc).toHaveBeenCalledWith("sesion_recuperacion_autorizada");
+    expect(rpc).toHaveBeenCalledWith("sesion_recuperacion_registrada");
+    expect(screen.getByText("Enlace inválido")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Contraseña nueva")).not.toBeInTheDocument();
+  });
+
+  it("deniega el formulario para una sesión OTP registrada cuya autorización venció o fue revocada", async () => {
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { rpc } = mockClaims(
+      { data: { claims: OTP_RECOVERY_CLAIMS }, error: null },
+      { data: false, error: null },
+      { data: true, error: null },
+    );
+
+    try {
+      render(
+        await RestablecerContrasenaPage({
+          searchParams: Promise.resolve({}),
+        }),
+      );
+
+      expect(rpc).toHaveBeenCalledWith("sesion_recuperacion_autorizada");
+      expect(rpc).toHaveBeenCalledWith("sesion_recuperacion_registrada");
+      expect(screen.getByText("Enlace inválido")).toBeInTheDocument();
+      expect(screen.queryByLabelText("Contraseña nueva")).not.toBeInTheDocument();
+      expect(consoleErrorSpy).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  it("deniega el formulario si falla la verificación del registro OTP", async () => {
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    mockClaims(
+      { data: { claims: OTP_RECOVERY_CLAIMS }, error: null },
+      { data: false, error: null },
+      { data: null, error: { status: 500, code: "unexpected", message: "token secreto" } },
+    );
+
+    try {
+      render(
+        await RestablecerContrasenaPage({
+          searchParams: Promise.resolve({}),
+        }),
+      );
+
+      expect(screen.getByText("Enlace inválido")).toBeInTheDocument();
+      expect(screen.queryByLabelText("Contraseña nueva")).not.toBeInTheDocument();
+      expect(JSON.stringify(consoleErrorSpy.mock.calls)).not.toContain("token secreto");
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  it("deniega el formulario si falla la verificación de autorización OTP", async () => {
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    mockClaims(
+      { data: { claims: OTP_RECOVERY_CLAIMS }, error: null },
+      { data: null, error: { status: 500, code: "unexpected", message: "token secreto" } },
+    );
+
+    try {
+      render(
+        await RestablecerContrasenaPage({
+          searchParams: Promise.resolve({}),
+        }),
+      );
+
+      expect(screen.getByText("Enlace inválido")).toBeInTheDocument();
+      expect(screen.queryByLabelText("Contraseña nueva")).not.toBeInTheDocument();
+      expect(JSON.stringify(consoleErrorSpy.mock.calls)).not.toContain("token secreto");
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  it("bloquea el formulario nativo de una cuenta administrativa con sesión OTP autorizada", async () => {
+    mockClaims(
+      {
+        data: {
+          claims: {
+            ...OTP_RECOVERY_CLAIMS,
+            app_metadata: { role: "admin_socios" },
+          },
+        },
+        error: null,
+      },
+      { data: true, error: null },
+    );
+
+    render(
+      await RestablecerContrasenaPage({
+        searchParams: Promise.resolve({ acceso: "admin" }),
+      }),
+    );
+
+    expect(screen.getByText("Enlace inválido")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Contraseña nueva")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Volver a iniciar sesión" })).toHaveAttribute(
+      "href",
+      "/admin/login",
+    );
   });
 
   it("conserva el contexto administrativo cuando acceso=admin", async () => {

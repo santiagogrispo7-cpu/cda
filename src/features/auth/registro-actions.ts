@@ -17,7 +17,7 @@ export type RegistroResultado =
 const MENSAJE_ERROR_GENERAL =
   "No pudimos completar el registro. Intentá nuevamente en unos minutos.";
 const MENSAJE_EXITO =
-  "Si el correo electrónico está disponible, vas a recibir un enlace para confirmar tu cuenta. Después, un administrador va a revisar tu solicitud.";
+  "Si el correo electrónico está disponible, vas a recibir un enlace para confirmar tu cuenta. Después vas a poder iniciar sesión y solicitar tu membresía desde tu espacio personal.";
 const MENSAJE_RATE_LIMIT = "Demasiados intentos. Esperá unos minutos y volvé a intentar.";
 const MENSAJE_REGISTRO_NO_DISPONIBLE =
   "El registro con correo electrónico no está disponible en este momento. Comunicate con la administración del club.";
@@ -67,13 +67,13 @@ function getSignUpErrorMessage(error: AuthErrorLike): RegistroResultado {
     return { ok: false, message: "Revisá los datos ingresados." };
   }
 
-  // Nunca interpretar un 422 o un error desconocido como correo o DNI
-  // duplicado: se registra solo metadata segura y se responde en forma general.
-  logAuthError("Error al registrar socio en Supabase Auth.", error);
+  // Nunca interpretar un 422 o un error desconocido como correo duplicado:
+  // se registra solo metadata segura y se responde en forma general.
+  logAuthError("Error al registrar la cuenta en Supabase Auth.", error);
   return { ok: false, message: MENSAJE_ERROR_GENERAL };
 }
 
-export async function registrarSocio(input: unknown): Promise<RegistroResultado> {
+export async function registrarCuenta(input: unknown): Promise<RegistroResultado> {
   const parsed = registrationSchema.safeParse(input);
 
   if (!parsed.success) {
@@ -84,31 +84,27 @@ export async function registrarSocio(input: unknown): Promise<RegistroResultado>
     };
   }
 
-  const { dni, nombre, apellido, fechaNacimiento, telefono, email, password } = parsed.data;
+  const { email, password } = parsed.data;
   const supabase = await createClient();
   const origin = await getSiteOrigin();
 
-  const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
+  // El alta solo crea la cuenta personal en Auth. No se envían datos
+  // personales en user_metadata ni se crea una fila en public.socios: la
+  // solicitud de membresía se envía después desde el espacio personal.
+  const { error: signUpError } = await supabase.auth.signUp({
     email,
     password,
-    options: {
-      data: {
-        dni,
-        nombre,
-        apellido,
-        fecha_nacimiento: fechaNacimiento,
-        telefono,
-      },
-      ...(origin ? { emailRedirectTo: buildConfirmationCallbackUrl(origin) } : {}),
-    },
+    ...(origin
+      ? {
+          options: {
+            emailRedirectTo: buildConfirmationCallbackUrl(origin),
+          },
+        }
+      : {}),
   });
 
   if (signUpError) {
     return getSignUpErrorMessage(signUpError);
-  }
-
-  if (signUpData?.user && signUpData.user.identities?.length === 0) {
-    return { ok: true, message: MENSAJE_EXITO };
   }
 
   return { ok: true, message: MENSAJE_EXITO };

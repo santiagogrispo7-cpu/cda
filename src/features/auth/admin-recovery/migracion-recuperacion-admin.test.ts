@@ -101,8 +101,9 @@ describe("migración G: orden y alcance", () => {
     expect(migrations.indexOf(MIGRATION)).toBeGreaterThan(migrations.indexOf(ANTERIOR));
     expect(migrations.indexOf(MIGRATION)).toBeLessThan(migrations.indexOf(POSTERIOR));
     expect(migrations.indexOf(POSTERIOR)).toBeLessThan(migrations.indexOf(POSTERIOR_CUOTAS_PAGOS));
-    // Migration J (estados_cuotas_simplificadas) is after cuotas_pagos.sql
-    expect(migrations.indexOf(POSTERIOR_CUOTAS_PAGOS)).toBe(migrations.length - 2);
+    expect(
+      migrations.indexOf("20261225110000_cuenta_personal_solicitud.sql"),
+    ).toBeGreaterThan(migrations.indexOf(POSTERIOR_CUOTAS_PAGOS));
   });
 
   it("no ejecuta DDL destructivo ni modifica usuarios o datos existentes", () => {

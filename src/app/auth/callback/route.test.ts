@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { registrarSesionRecuperacionServidor } from "@/features/auth/recuperacion-sesion/server";
 import { createClient } from "@/lib/supabase/server";
 import { GET } from "./route";
 
@@ -7,11 +8,28 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(),
 }));
 
+vi.mock("@/features/auth/recuperacion-sesion/server", () => ({
+  registrarSesionRecuperacionServidor: vi.fn(),
+}));
+
 const createClientMock = vi.mocked(createClient);
+const registrarSesionRecuperacionServidorMock = vi.mocked(
+  registrarSesionRecuperacionServidor,
+);
 
 const NORMAL_CLAIMS = {
   sub: "user-1",
+  email: "ana@club.org",
+  session_id: "11111111-1111-4111-8111-111111111111",
   amr: [{ method: "password" }],
+  app_metadata: {},
+};
+
+const OTP_RECOVERY_CLAIMS = {
+  sub: "user-1",
+  email: "ana@club.org",
+  session_id: "22222222-2222-4222-8222-222222222222",
+  amr: [{ method: "otp" }],
   app_metadata: {},
 };
 
@@ -21,9 +39,11 @@ type MockOptions = {
   claims?: unknown;
   claimsData?: { data: { claims: unknown } | null; error: unknown } | null;
   claimsError?: unknown;
-  row?: unknown;
-  rowError?: unknown;
-  skipRow?: boolean;
+  autorizacionRecuperacion?: unknown;
+  autorizacionError?: unknown;
+  registroRecuperacion?: unknown;
+  registroError?: unknown;
+  signOutError?: unknown;
 };
 
 function mockSupabase(options: MockOptions = {}) {
@@ -43,21 +63,45 @@ function mockSupabase(options: MockOptions = {}) {
             error: null,
           },
   );
-  const defaultRow = options.row === undefined ? { estado: "pendiente" } : options.row;
-  const maybeSingle = vi.fn().mockResolvedValue({
-    data: options.skipRow ? undefined : defaultRow,
-    error: options.rowError ?? null,
+  const signOut = vi.fn().mockResolvedValue({ error: options.signOutError ?? null });
+  const rpc = vi.fn().mockImplementation(async (nombre: string) => {
+    if (nombre === "sesion_recuperacion_autorizada") {
+      if (options.autorizacionError !== undefined) {
+        return { data: null, error: options.autorizacionError };
+      }
+      return {
+        data:
+          options.autorizacionRecuperacion === undefined
+            ? false
+            : options.autorizacionRecuperacion,
+        error: null,
+      };
+    }
+
+    if (nombre === "sesion_recuperacion_registrada") {
+      if (options.registroError !== undefined) {
+        return { data: null, error: options.registroError };
+      }
+      return {
+        data:
+          options.registroRecuperacion === undefined
+            ? false
+            : options.registroRecuperacion,
+        error: null,
+      };
+    }
+
+    return { data: null, error: null };
   });
-  const eq = vi.fn().mockReturnValue({ maybeSingle });
-  const select = vi.fn().mockReturnValue({ eq });
-  const from = vi.fn().mockReturnValue({ select });
+  const from = vi.fn();
 
   createClientMock.mockResolvedValue({
-    auth: { exchangeCodeForSession, verifyOtp, getClaims },
+    auth: { exchangeCodeForSession, verifyOtp, getClaims, signOut },
     from,
+    rpc,
   } as never);
 
-  return { exchangeCodeForSession, verifyOtp, getClaims, from, select, eq, maybeSingle };
+  return { exchangeCodeForSession, verifyOtp, getClaims, signOut, rpc, from };
 }
 
 function makeRequest(query: string): NextRequest {
@@ -75,6 +119,11 @@ describe("GET /auth/callback", () => {
 
   beforeEach(() => {
     createClientMock.mockReset();
+    registrarSesionRecuperacionServidorMock.mockReset();
+    registrarSesionRecuperacionServidorMock.mockResolvedValue({
+      ok: true,
+      data: { expiraEn: "2026-12-28T17:30:00.000Z" },
+    });
     consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
   });
 
@@ -92,26 +141,21 @@ describe("GET /auth/callback", () => {
     expect(createClientMock).not.toHaveBeenCalled();
   });
 
-  it("confirma el correo con PKCE y redirige al inicio si la solicitud está aprobada", async () => {
-    const { exchangeCodeForSession, getClaims, from, eq } = mockSupabase({
-      row: { estado: "aprobada" },
-    });
+  it("confirma el correo con PKCE y redirige al inicio sin consultar socios", async () => {
+    const { exchangeCodeForSession, getClaims, from } = mockSupabase();
 
     const response = await GET(makeRequest("?code=codigo-123"));
 
     expect(exchangeCodeForSession).toHaveBeenCalledWith("codigo-123");
     expect(getClaims).toHaveBeenCalledTimes(1);
-    expect(from).toHaveBeenCalledWith("socios");
-    expect(eq).toHaveBeenCalledWith("user_id", "user-1");
+    expect(from).not.toHaveBeenCalled();
     const location = getLocation(response);
     expect(location.pathname).toBe("/inicio");
     expect(location.search).toBe("");
   });
 
   it("confirma con flujo=confirmacion sin tratarlo como recuperación", async () => {
-    const { verifyOtp, getClaims } = mockSupabase({
-      row: { estado: "aprobada" },
-    });
+    const { verifyOtp, getClaims, from } = mockSupabase();
 
     const response = await GET(
       makeRequest("?token_hash=token-abc&type=signup&flujo=confirmacion"),
@@ -119,7 +163,26 @@ describe("GET /auth/callback", () => {
 
     expect(verifyOtp).toHaveBeenCalledWith({ token_hash: "token-abc", type: "signup" });
     expect(getClaims).toHaveBeenCalledTimes(1);
+    expect(from).not.toHaveBeenCalled();
     expect(getLocation(response).pathname).toBe("/inicio");
+  });
+
+  it("redirige al inicio a cualquier cuenta confirmada aunque no tenga solicitud de socio", async () => {
+    const { from } = mockSupabase({
+      claims: {
+        sub: "user-personal",
+        email: "persona@club.org",
+        amr: [{ method: "password" }],
+        app_metadata: {},
+      },
+    });
+
+    const response = await GET(makeRequest("?code=codigo-123"));
+
+    expect(from).not.toHaveBeenCalled();
+    const location = getLocation(response);
+    expect(location.pathname).toBe("/inicio");
+    expect(location.searchParams.get("error")).toBeNull();
   });
 
   it("no permite que flujo=confirmacion habilite un next fuera de la allowlist", async () => {
@@ -132,18 +195,6 @@ describe("GET /auth/callback", () => {
     expect(location.searchParams.get("error")).toBe("confirmacion");
     expect(createClientMock).not.toHaveBeenCalled();
   });
-
-  it.each(["pendiente", "rechazada", "expirada"] as const)(
-    "redirige al estado de solicitud cuando el estado es %s",
-    async (estado) => {
-      mockSupabase({ row: { estado } });
-
-      const response = await GET(makeRequest("?code=codigo-123"));
-
-      const location = getLocation(response);
-      expect(location.pathname).toBe("/solicitud-pendiente");
-    },
-  );
 
   it("muestra error de confirmación si falla el intercambio PKCE", async () => {
     const { exchangeCodeForSession, getClaims } = mockSupabase({
@@ -196,32 +247,66 @@ describe("GET /auth/callback", () => {
     expect(from).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ["sin fila", { skipRow: true }],
-    ["con error de consulta", { row: null, rowError: { message: "error" } }],
-    ["con estado inválido", { row: { estado: "otro" } }],
-  ])("redirige al login con error de registro %s", async (_caso, options) => {
-    mockSupabase(options);
-
-    const response = await GET(makeRequest("?code=codigo-123"));
-
-    const location = getLocation(response);
-    expect(location.pathname).toBe("/login");
-    expect(location.searchParams.get("error")).toBe("registro");
-  });
-
   it.each(["signup", "email"] as const)(
-    "verifica el token_hash de tipo %s y redirige según la solicitud",
+    "verifica el token_hash de tipo %s y redirige al inicio",
     async (type) => {
-      const { verifyOtp, exchangeCodeForSession } = mockSupabase({
-        row: { estado: "aprobada" },
-      });
+      const { verifyOtp, exchangeCodeForSession } = mockSupabase();
 
       const response = await GET(makeRequest(`?token_hash=token-abc&type=${type}`));
 
       expect(verifyOtp).toHaveBeenCalledWith({ token_hash: "token-abc", type });
       expect(exchangeCodeForSession).not.toHaveBeenCalled();
       expect(getLocation(response).pathname).toBe("/inicio");
+    },
+  );
+
+  it.each(["signup", "email"] as const)(
+    "mantiene como normal una sesión OTP de tipo %s sin autorización ni registro de recuperación",
+    async (type) => {
+      const { verifyOtp, rpc } = mockSupabase({
+        claims: {
+          sub: "user-1",
+          email: "ana@club.org",
+          session_id: "44444444-4444-4444-8444-444444444444",
+          amr: [{ method: "otp" }],
+          app_metadata: {},
+        },
+        autorizacionRecuperacion: false,
+      });
+
+      const response = await GET(makeRequest(`?token_hash=token-abc&type=${type}`));
+
+      expect(verifyOtp).toHaveBeenCalledWith({ token_hash: "token-abc", type });
+      expect(rpc).toHaveBeenCalledWith("sesion_recuperacion_autorizada");
+      expect(rpc).toHaveBeenCalledWith("sesion_recuperacion_registrada");
+      expect(registrarSesionRecuperacionServidorMock).not.toHaveBeenCalled();
+      expect(getLocation(response).pathname).toBe("/inicio");
+    },
+  );
+
+  it.each(["signup", "email"] as const)(
+    "redirige al login si una sesión OTP de tipo %s está registrada como recuperación no vigente",
+    async (type) => {
+      const { rpc } = mockSupabase({
+        claims: {
+          sub: "user-1",
+          email: "ana@club.org",
+          session_id: "44444444-4444-4444-8444-444444444444",
+          amr: [{ method: "otp" }],
+          app_metadata: {},
+        },
+        autorizacionRecuperacion: false,
+        registroRecuperacion: true,
+      });
+
+      const response = await GET(makeRequest(`?token_hash=token-abc&type=${type}`));
+
+      expect(rpc).toHaveBeenCalledWith("sesion_recuperacion_autorizada");
+      expect(rpc).toHaveBeenCalledWith("sesion_recuperacion_registrada");
+      expect(registrarSesionRecuperacionServidorMock).not.toHaveBeenCalled();
+      const location = getLocation(response);
+      expect(location.pathname).toBe("/login");
+      expect(location.searchParams.get("error")).toBe("confirmacion");
     },
   );
 
@@ -296,8 +381,10 @@ describe("GET /auth/callback", () => {
     expect(createClientMock).not.toHaveBeenCalled();
   });
 
-  it("verifica token_hash de recuperación sin next y redirige al restablecimiento", async () => {
-    const { verifyOtp, exchangeCodeForSession, getClaims } = mockSupabase();
+  it("verifica token_hash de recuperación, registra la sesión exacta y redirige al restablecimiento", async () => {
+    const { verifyOtp, exchangeCodeForSession, getClaims, rpc } = mockSupabase({
+      claims: OTP_RECOVERY_CLAIMS,
+    });
 
     const response = await GET(makeRequest("?token_hash=token-recovery&type=recovery"));
 
@@ -306,10 +393,130 @@ describe("GET /auth/callback", () => {
       type: "recovery",
     });
     expect(exchangeCodeForSession).not.toHaveBeenCalled();
-    expect(getClaims).not.toHaveBeenCalled();
+    expect(getClaims).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith("sesion_recuperacion_autorizada");
+    expect(registrarSesionRecuperacionServidorMock).toHaveBeenCalledWith({
+      userId: "user-1",
+      sessionId: "22222222-2222-4222-8222-222222222222",
+    });
+    expect(verifyOtp.mock.invocationCallOrder[0]).toBeLessThan(
+      getClaims.mock.invocationCallOrder[0] ?? Infinity,
+    );
+    expect(getClaims.mock.invocationCallOrder[0]).toBeLessThan(
+      registrarSesionRecuperacionServidorMock.mock.invocationCallOrder[0] ?? Infinity,
+    );
     const location = getLocation(response);
     expect(location.pathname).toBe("/restablecer-contrasena");
     expect(location.searchParams.get("error")).toBeNull();
+  });
+
+  it("registra la sesión aunque el AMR de recuperación ya sea recovery", async () => {
+    const { getClaims } = mockSupabase({
+      claims: {
+        sub: "user-1",
+        session_id: "33333333-3333-4333-8333-333333333333",
+        amr: [{ method: "recovery" }],
+        app_metadata: {},
+      },
+    });
+
+    const response = await GET(makeRequest("?token_hash=token-recovery&type=recovery"));
+
+    expect(getClaims).toHaveBeenCalledTimes(1);
+    expect(registrarSesionRecuperacionServidorMock).toHaveBeenCalledWith({
+      userId: "user-1",
+      sessionId: "33333333-3333-4333-8333-333333333333",
+    });
+    expect(getLocation(response).searchParams.get("error")).toBeNull();
+  });
+
+  it("cierra la sesión y no registra si no se puede verificar la sesión tras verifyOtp", async () => {
+    const { signOut } = mockSupabase({
+      claimsError: { status: 500, code: "unexpected", message: "token secreto" },
+    });
+
+    const response = await GET(makeRequest("?token_hash=token-recovery&type=recovery"));
+
+    expect(registrarSesionRecuperacionServidorMock).not.toHaveBeenCalled();
+    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
+    const location = getLocation(response);
+    expect(location.pathname).toBe("/restablecer-contrasena");
+    expect(location.searchParams.get("error")).toBe("recuperacion");
+    expect(JSON.stringify(consoleErrorSpy.mock.calls)).not.toContain("token secreto");
+  });
+
+  it("cierra la sesión y no registra si falla la verificación del registro de recuperación", async () => {
+    const { rpc, signOut } = mockSupabase({
+      claims: OTP_RECOVERY_CLAIMS,
+      registroError: { status: 500, code: "unexpected", message: "token secreto" },
+    });
+
+    const response = await GET(makeRequest("?token_hash=token-recovery&type=recovery"));
+
+    expect(rpc).toHaveBeenCalledWith("sesion_recuperacion_autorizada");
+    expect(rpc).toHaveBeenCalledWith("sesion_recuperacion_registrada");
+    expect(registrarSesionRecuperacionServidorMock).not.toHaveBeenCalled();
+    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
+    const location = getLocation(response);
+    expect(location.pathname).toBe("/restablecer-contrasena");
+    expect(location.searchParams.get("error")).toBe("recuperacion");
+    expect(JSON.stringify(consoleErrorSpy.mock.calls)).not.toContain("token secreto");
+  });
+
+  it("cierra la sesión y no registra si la sesión no tiene session_id", async () => {
+    const { signOut } = mockSupabase({
+      claims: {
+        sub: "user-1",
+        amr: [{ method: "otp" }],
+        app_metadata: {},
+      },
+      autorizacionRecuperacion: false,
+    });
+
+    const response = await GET(makeRequest("?token_hash=token-recovery&type=recovery"));
+
+    expect(registrarSesionRecuperacionServidorMock).not.toHaveBeenCalled();
+    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
+    const location = getLocation(response);
+    expect(location.pathname).toBe("/restablecer-contrasena");
+    expect(location.searchParams.get("error")).toBe("recuperacion");
+  });
+
+  it("cierra la sesión y redirige con error si falla el registro de recuperación", async () => {
+    const { signOut } = mockSupabase({ claims: OTP_RECOVERY_CLAIMS });
+    registrarSesionRecuperacionServidorMock.mockResolvedValue({
+      ok: false,
+      error: { tipo: "db", codigo: "P0002" },
+    });
+
+    const response = await GET(makeRequest("?token_hash=token-recovery&type=recovery"));
+
+    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
+    const location = getLocation(response);
+    expect(location.pathname).toBe("/restablecer-contrasena");
+    expect(location.searchParams.get("error")).toBe("recuperacion");
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      "No se pudo registrar la autorización de recuperación.",
+      { tipo: "db", codigo: "P0002" },
+    );
+    expect(JSON.stringify(consoleErrorSpy.mock.calls)).not.toContain("token-recovery");
+  });
+
+  it("sigue cerrando la sesión si falla el cierre local tras un registro fallido", async () => {
+    const { signOut } = mockSupabase({
+      claims: OTP_RECOVERY_CLAIMS,
+      signOutError: { status: 500, code: "unexpected", message: "token secreto" },
+    });
+    registrarSesionRecuperacionServidorMock.mockResolvedValue({
+      ok: false,
+      error: { tipo: "configuracion" },
+    });
+
+    const response = await GET(makeRequest("?token_hash=token-recovery&type=recovery"));
+
+    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
+    expect(getLocation(response).searchParams.get("error")).toBe("recuperacion");
+    expect(JSON.stringify(consoleErrorSpy.mock.calls)).not.toContain("token secreto");
   });
 
   it("redirige con error de recuperación si type=recovery no trae token_hash", async () => {
@@ -322,7 +529,9 @@ describe("GET /auth/callback", () => {
   });
 
   it("verifica token_hash de recuperación y conserva el contexto administrativo", async () => {
-    const { verifyOtp, exchangeCodeForSession } = mockSupabase();
+    const { verifyOtp, exchangeCodeForSession } = mockSupabase({
+      claims: OTP_RECOVERY_CLAIMS,
+    });
 
     const response = await GET(
       makeRequest(
@@ -335,6 +544,10 @@ describe("GET /auth/callback", () => {
       type: "recovery",
     });
     expect(exchangeCodeForSession).not.toHaveBeenCalled();
+    expect(registrarSesionRecuperacionServidorMock).toHaveBeenCalledWith({
+      userId: "user-1",
+      sessionId: "22222222-2222-4222-8222-222222222222",
+    });
     const location = getLocation(response);
     expect(location.pathname).toBe("/restablecer-contrasena");
     expect(location.searchParams.get("acceso")).toBe("admin");

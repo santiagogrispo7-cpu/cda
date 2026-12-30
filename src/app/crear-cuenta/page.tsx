@@ -10,10 +10,10 @@ export const metadata: Metadata = {
 
 export default function CreateAccountPage() {
   return (
-    <AuthShell subtitle="Registro de socios">
+    <AuthShell subtitle="Cuenta personal">
       <AuthCard
-        title="Crear cuenta de socio"
-        description="Registrate en dos pasos. Un administrador del club va a revisar tu solicitud."
+        title="Crear cuenta"
+        description="Creá tu cuenta personal para ingresar al sitio del club. Si querés asociarte, después vas a poder enviar tu solicitud de membresía."
         footer={
           <>
             ¿Ya tenés cuenta? <TextLink href="/login">Iniciar sesión</TextLink>

@@ -33,13 +33,14 @@ describe("LoginPage", () => {
     );
   });
 
-  it("enlaza al registro de socios en dos pasos", async () => {
+  it("enlaza a la creación de cuenta personal", async () => {
     render(await LoginPage());
 
     expect(screen.getByRole("link", { name: "Crear cuenta" })).toHaveAttribute(
       "href",
       "/crear-cuenta",
     );
+    expect(screen.getByText(/ingresá a tu cuenta personal/i)).toBeInTheDocument();
     expect(screen.queryByText(/invitaci/i)).not.toBeInTheDocument();
   });
 
@@ -57,30 +58,22 @@ describe("LoginPage", () => {
     expect(screen.getByLabelText("Correo electrónico")).toBeInTheDocument();
   });
 
-  it("muestra el error de registro cuando falta la solicitud asociada", async () => {
-    render(
-      await LoginPage({
-        searchParams: Promise.resolve({ error: "registro" }),
-      }),
-    );
+  it.each(["otro", "registro"])(
+    "no muestra avisos de callback para el parámetro desconocido o legado %s",
+    async (error) => {
+      render(
+        await LoginPage({
+          searchParams: Promise.resolve({ error }),
+        }),
+      );
 
-    expect(screen.getByText("No encontramos tu solicitud")).toBeInTheDocument();
-    expect(
-      screen.getByText(/confirmamos tu correo, pero no encontramos tu solicitud de socio/i),
-    ).toBeInTheDocument();
-  });
-
-  it("no muestra avisos de callback para parámetros desconocidos", async () => {
-    render(
-      await LoginPage({
-        searchParams: Promise.resolve({ error: "otro" }),
-      }),
-    );
-
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(screen.queryByText("Contraseña actualizada")).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 1, name: "Iniciar sesión" })).toBeInTheDocument();
-  });
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.queryByText("Contraseña actualizada")).not.toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Iniciar sesión" }),
+      ).toBeInTheDocument();
+    },
+  );
 
   it("muestra la confirmación cuando la contraseña se actualizó", async () => {
     render(

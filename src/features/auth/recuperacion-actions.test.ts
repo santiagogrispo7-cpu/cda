@@ -4,6 +4,7 @@ import {
   esEmailAdministrativoServidor,
   solicitarRecuperacionAdminServidor,
 } from "./admin-recovery/server";
+import { invalidarSesionRecuperacionServidor } from "./recuperacion-sesion/server";
 import {
   restablecerContrasena,
   solicitarRecuperacion,
@@ -24,12 +25,19 @@ vi.mock("./admin-recovery/server", () => ({
   esEmailAdministrativoServidor: vi.fn(),
 }));
 
+vi.mock("./recuperacion-sesion/server", () => ({
+  invalidarSesionRecuperacionServidor: vi.fn(),
+}));
+
 const createClientMock = vi.mocked(createClient);
 const solicitarRecuperacionAdminServidorMock = vi.mocked(
   solicitarRecuperacionAdminServidor,
 );
 const esEmailAdministrativoServidorMock = vi.mocked(
   esEmailAdministrativoServidor,
+);
+const invalidarSesionRecuperacionServidorMock = vi.mocked(
+  invalidarSesionRecuperacionServidor,
 );
 
 type AuthErrorMock = {
@@ -40,12 +48,21 @@ type AuthErrorMock = {
 
 const RECOVERY_CLAIMS = {
   sub: "user-1",
+  session_id: "11111111-1111-4111-8111-111111111111",
   amr: [{ method: "recovery" }],
+  app_metadata: {},
+};
+
+const OTP_RECOVERY_CLAIMS = {
+  sub: "user-1",
+  session_id: "22222222-2222-4222-8222-222222222222",
+  amr: [{ method: "otp" }],
   app_metadata: {},
 };
 
 const NORMAL_CLAIMS = {
   sub: "user-1",
+  session_id: "33333333-3333-4333-8333-333333333333",
   amr: [{ method: "password" }],
   app_metadata: {},
 };
@@ -68,6 +85,12 @@ function mockSupabase(
     signOutLocalRejects?: boolean;
     getUserData?: { data: { user: unknown } | null; error: unknown } | null;
     getUserError?: unknown;
+    autorizacionRecuperacion?: unknown;
+    autorizacionError?: unknown;
+    autorizacionRejects?: boolean;
+    registroRecuperacion?: unknown;
+    registroError?: unknown;
+    registroRejects?: boolean;
   } = {},
 ) {
   const resetPasswordForEmail = vi.fn().mockResolvedValue({
@@ -119,6 +142,46 @@ function mockSupabase(
           },
   );
 
+  const rpc = vi.fn().mockImplementation(async (nombre: string) => {
+    if (nombre === "sesion_recuperacion_autorizada") {
+      if (options.autorizacionRejects) {
+        throw new Error("fallo con token secreto");
+      }
+
+      if (options.autorizacionError !== undefined) {
+        return { data: null, error: options.autorizacionError };
+      }
+
+      return {
+        data:
+          options.autorizacionRecuperacion === undefined
+            ? false
+            : options.autorizacionRecuperacion,
+        error: null,
+      };
+    }
+
+    if (nombre === "sesion_recuperacion_registrada") {
+      if (options.registroRejects) {
+        throw new Error("fallo con token secreto");
+      }
+
+      if (options.registroError !== undefined) {
+        return { data: null, error: options.registroError };
+      }
+
+      return {
+        data:
+          options.registroRecuperacion === undefined
+            ? false
+            : options.registroRecuperacion,
+        error: null,
+      };
+    }
+
+    return { data: null, error: null };
+  });
+
   createClientMock.mockResolvedValue({
     auth: {
       resetPasswordForEmail,
@@ -127,9 +190,10 @@ function mockSupabase(
       signOut,
       getUser,
     },
+    rpc,
   } as never);
 
-  return { resetPasswordForEmail, updateUser, getClaims, signOut, getUser };
+  return { resetPasswordForEmail, updateUser, getClaims, signOut, getUser, rpc };
 }
 
 function getRedirectTo(call: unknown[] | undefined): string | undefined {
@@ -388,6 +452,11 @@ describe("restablecerContrasena", () => {
 
   beforeEach(() => {
     createClientMock.mockReset();
+    invalidarSesionRecuperacionServidorMock.mockReset();
+    invalidarSesionRecuperacionServidorMock.mockResolvedValue({
+      ok: true,
+      data: true,
+    });
     consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
   });
 
@@ -441,8 +510,171 @@ describe("restablecerContrasena", () => {
     });
     expect(updateUser).toHaveBeenCalledWith({ password: "ClaveNueva1" });
     expect(getUser).toHaveBeenCalledTimes(1);
+    expect(invalidarSesionRecuperacionServidorMock).toHaveBeenCalledWith({
+      userId: "user-1",
+      sessionId: "11111111-1111-4111-8111-111111111111",
+    });
+    expect(updateUser.mock.invocationCallOrder[0]).toBeLessThan(
+      invalidarSesionRecuperacionServidorMock.mock.invocationCallOrder[0] ?? Infinity,
+    );
+    expect(invalidarSesionRecuperacionServidorMock.mock.invocationCallOrder[0]).toBeLessThan(
+      signOut.mock.invocationCallOrder[0] ?? Infinity,
+    );
     expect(signOut).toHaveBeenCalledTimes(1);
     expect(signOut).toHaveBeenCalledWith({ scope: "global" });
+  });
+
+  it("actualiza la contraseña con sesión OTP autorizada e invalida la autorización exacta antes de cerrar sesión", async () => {
+    const { updateUser, signOut, rpc } = mockSupabase({
+      claims: OTP_RECOVERY_CLAIMS,
+      autorizacionRecuperacion: true,
+      getUserData: {
+        data: { user: { id: "user-1", app_metadata: {} } },
+        error: null,
+      },
+    });
+
+    const result = await restablecerContrasena({
+      password: "ClaveNueva1",
+      confirmPassword: "ClaveNueva1",
+    });
+
+    expect(result).toEqual({
+      ok: true,
+      message: MENSAJE_CONTRASENA_ACTUALIZADA,
+      redirectTo: "/login?contrasena-actualizada=1",
+    });
+    expect(rpc).toHaveBeenCalledWith("sesion_recuperacion_autorizada");
+    expect(rpc).not.toHaveBeenCalledWith("sesion_recuperacion_registrada");
+    expect(updateUser).toHaveBeenCalledWith({ password: "ClaveNueva1" });
+    expect(invalidarSesionRecuperacionServidorMock).toHaveBeenCalledWith({
+      userId: "user-1",
+      sessionId: "22222222-2222-4222-8222-222222222222",
+    });
+    expect(updateUser.mock.invocationCallOrder[0]).toBeLessThan(
+      invalidarSesionRecuperacionServidorMock.mock.invocationCallOrder[0] ?? Infinity,
+    );
+    expect(invalidarSesionRecuperacionServidorMock.mock.invocationCallOrder[0]).toBeLessThan(
+      signOut.mock.invocationCallOrder[0] ?? Infinity,
+    );
+    expect(signOut).toHaveBeenCalledWith({ scope: "global" });
+  });
+
+  it("rechaza el cambio de contraseña con sesión OTP sin autorización ni registro de recuperación", async () => {
+    const { updateUser, signOut, rpc } = mockSupabase({
+      claims: OTP_RECOVERY_CLAIMS,
+      autorizacionRecuperacion: false,
+    });
+
+    const result = await restablecerContrasena({
+      password: "ClaveNueva1",
+      confirmPassword: "ClaveNueva1",
+    });
+
+    expect(result).toEqual({ ok: false, message: MENSAJE_ENLACE_INVALIDO });
+    expect(rpc).toHaveBeenCalledWith("sesion_recuperacion_autorizada");
+    expect(rpc).toHaveBeenCalledWith("sesion_recuperacion_registrada");
+    expect(updateUser).not.toHaveBeenCalled();
+    expect(invalidarSesionRecuperacionServidorMock).not.toHaveBeenCalled();
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
+  it("rechaza el cambio de contraseña con sesión OTP registrada cuya autorización venció o fue revocada", async () => {
+    const { updateUser, signOut, rpc } = mockSupabase({
+      claims: OTP_RECOVERY_CLAIMS,
+      autorizacionRecuperacion: false,
+      registroRecuperacion: true,
+    });
+
+    const result = await restablecerContrasena({
+      password: "ClaveNueva1",
+      confirmPassword: "ClaveNueva1",
+    });
+
+    expect(result).toEqual({ ok: false, message: MENSAJE_ENLACE_INVALIDO });
+    expect(rpc).toHaveBeenCalledWith("sesion_recuperacion_autorizada");
+    expect(rpc).toHaveBeenCalledWith("sesion_recuperacion_registrada");
+    expect(updateUser).not.toHaveBeenCalled();
+    expect(invalidarSesionRecuperacionServidorMock).not.toHaveBeenCalled();
+    expect(signOut).not.toHaveBeenCalled();
+    expect(consoleErrorSpy).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "un error de la RPC",
+      { autorizacionError: { status: 500, code: "unexpected", message: "token secreto" } },
+    ],
+    ["una respuesta no booleana", { autorizacionRecuperacion: null as never }],
+    ["una excepción de la RPC", { autorizacionRejects: true }],
+    [
+      "un error de la RPC de registro",
+      {
+        autorizacionRecuperacion: false,
+        registroError: { status: 500, code: "unexpected", message: "token secreto" },
+      },
+    ],
+    [
+      "una respuesta no booleana del registro",
+      { autorizacionRecuperacion: false, registroRecuperacion: null as never },
+    ],
+    [
+      "una excepción de la RPC de registro",
+      { autorizacionRecuperacion: false, registroRejects: true },
+    ],
+  ])(
+    "rechaza el cambio de contraseña con sesión OTP ante %s",
+    async (_caso, options) => {
+      const { updateUser, signOut } = mockSupabase({
+        claims: OTP_RECOVERY_CLAIMS,
+        ...options,
+      });
+
+      const result = await restablecerContrasena({
+        password: "ClaveNueva1",
+        confirmPassword: "ClaveNueva1",
+      });
+
+      expect(result).toEqual({ ok: false, message: MENSAJE_ENLACE_INVALIDO });
+      expect(updateUser).not.toHaveBeenCalled();
+      expect(invalidarSesionRecuperacionServidorMock).not.toHaveBeenCalled();
+      expect(signOut).not.toHaveBeenCalled();
+      expect(consoleErrorSpy).toHaveBeenCalled();
+      expect(JSON.stringify(consoleErrorSpy.mock.calls)).not.toContain("token secreto");
+    },
+  );
+
+  it("sigue cerrando la sesión y registra de forma segura si falla la invalidación explícita", async () => {
+    const { updateUser, signOut } = mockSupabase({
+      claims: OTP_RECOVERY_CLAIMS,
+      autorizacionRecuperacion: true,
+      getUserData: {
+        data: { user: { id: "user-1", app_metadata: {} } },
+        error: null,
+      },
+    });
+    invalidarSesionRecuperacionServidorMock.mockResolvedValue({
+      ok: false,
+      error: { tipo: "db", codigo: "P0002" },
+    });
+
+    const result = await restablecerContrasena({
+      password: "ClaveNueva1",
+      confirmPassword: "ClaveNueva1",
+    });
+
+    expect(result.ok).toBe(true);
+    expect(updateUser).toHaveBeenCalledWith({ password: "ClaveNueva1" });
+    expect(invalidarSesionRecuperacionServidorMock).toHaveBeenCalledWith({
+      userId: "user-1",
+      sessionId: "22222222-2222-4222-8222-222222222222",
+    });
+    expect(signOut).toHaveBeenCalledWith({ scope: "global" });
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      "No se pudo invalidar la autorización de recuperación tras cambiar la contraseña.",
+      { tipo: "db", codigo: "P0002" },
+    );
+    expect(JSON.stringify(consoleErrorSpy.mock.calls)).not.toContain("ClaveNueva1");
   });
 
   it.each(["admin_general", "admin_socios", "admin_contenido"] as const)(
@@ -468,6 +700,33 @@ describe("restablecerContrasena", () => {
       expect(result).toEqual({ ok: false, message: MENSAJE_ENLACE_INVALIDO });
       expect(updateUser).not.toHaveBeenCalled();
       expect(getUser).toHaveBeenCalledTimes(1);
+      expect(signOut).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["admin_general", "admin_socios", "admin_contenido"] as const)(
+    "rechaza el cambio de contraseña con sesión OTP autorizada para rol administrativo %s",
+    async (role) => {
+      const { updateUser, signOut } = mockSupabase({
+        claims: {
+          ...OTP_RECOVERY_CLAIMS,
+          app_metadata: { role },
+        },
+        autorizacionRecuperacion: true,
+        getUserData: {
+          data: { user: { id: "user-1", app_metadata: { role } } },
+          error: null,
+        },
+      });
+
+      const result = await restablecerContrasena({
+        password: "ClaveNueva1",
+        confirmPassword: "ClaveNueva1",
+      });
+
+      expect(result).toEqual({ ok: false, message: MENSAJE_ENLACE_INVALIDO });
+      expect(updateUser).not.toHaveBeenCalled();
+      expect(invalidarSesionRecuperacionServidorMock).not.toHaveBeenCalled();
       expect(signOut).not.toHaveBeenCalled();
     },
   );

@@ -1,21 +1,46 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { z } from "zod";
-import { estadoSolicitudSchema } from "@/types/socios";
 import {
   isAllowedRecoveryNextPath,
   type RecoveryNextPath,
 } from "@/features/auth/recovery-paths";
-import { getSesionVerificada } from "@/lib/auth/session-security";
+import { registrarSesionRecuperacionServidor } from "@/features/auth/recuperacion-sesion/server";
+import {
+  getSessionIdDeClaims,
+  getSesionVerificada,
+} from "@/lib/auth/session-security";
 import { createClient } from "@/lib/supabase/server";
 
 const otpTypes = ["signup", "email"] as const;
-const estadoSchema = z.object({
-  estado: estadoSolicitudSchema,
-});
 
-function redirectToLogin(request: NextRequest, error: "confirmacion" | "registro") {
+function getErrorMetadata(error: unknown): { status?: number; code?: string } {
+  if (typeof error !== "object" || error === null) {
+    return {};
+  }
+
+  const record = error as Record<string, unknown>;
+  return {
+    status: typeof record.status === "number" ? record.status : undefined,
+    code: typeof record.code === "string" ? record.code : undefined,
+  };
+}
+
+async function cerrarSesionLocalPorError(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  contexto: string,
+): Promise<void> {
+  try {
+    const { error } = await supabase.auth.signOut({ scope: "local" });
+    if (error) {
+      console.error(contexto, getErrorMetadata(error));
+    }
+  } catch (error) {
+    console.error(contexto, getErrorMetadata(error));
+  }
+}
+
+function redirectToLogin(request: NextRequest) {
   const url = new URL("/login", request.url);
-  url.searchParams.set("error", error);
+  url.searchParams.set("error", "confirmacion");
   return NextResponse.redirect(url);
 }
 
@@ -40,7 +65,7 @@ export async function GET(request: NextRequest) {
   const rawNext = searchParams.get("next");
 
   if (rawNext !== null && !isAllowedRecoveryNextPath(rawNext)) {
-    return redirectToLogin(request, "confirmacion");
+    return redirectToLogin(request);
   }
 
   const recoveryNext = rawNext;
@@ -49,7 +74,7 @@ export async function GET(request: NextRequest) {
   if (!code && !tokenHash) {
     return isRecovery
       ? redirectToRecovery(request, recoveryNext, true)
-      : redirectToLogin(request, "confirmacion");
+      : redirectToLogin(request);
   }
 
   const supabase = await createClient();
@@ -59,7 +84,7 @@ export async function GET(request: NextRequest) {
     if (error) {
       return isRecovery
         ? redirectToRecovery(request, recoveryNext, true)
-        : redirectToLogin(request, "confirmacion");
+        : redirectToLogin(request);
     }
   } else if (isRecovery) {
     if (!tokenHash || type !== "recovery") {
@@ -73,10 +98,45 @@ export async function GET(request: NextRequest) {
     if (error) {
       return redirectToRecovery(request, recoveryNext, true);
     }
+
+    const sesion = await getSesionVerificada(supabase);
+    if (sesion.estado === "invalida" || sesion.estado === "sin_sesion") {
+      await cerrarSesionLocalPorError(
+        supabase,
+        "No se pudo verificar la sesión de recuperación tras validar el token.",
+      );
+      return redirectToRecovery(request, recoveryNext, true);
+    }
+
+    const sessionId = getSessionIdDeClaims(sesion.claims);
+    if (!sessionId) {
+      await cerrarSesionLocalPorError(
+        supabase,
+        "La sesión de recuperación no expone un session_id válido; se cierra por seguridad.",
+      );
+      return redirectToRecovery(request, recoveryNext, true);
+    }
+
+    const registro = await registrarSesionRecuperacionServidor({
+      userId: sesion.userId,
+      sessionId,
+    });
+
+    if (!registro.ok) {
+      console.error("No se pudo registrar la autorización de recuperación.", {
+        tipo: registro.error.tipo,
+        codigo: registro.error.tipo === "db" ? registro.error.codigo : undefined,
+      });
+      await cerrarSesionLocalPorError(
+        supabase,
+        "No se pudo cerrar la sesión de recuperación tras fallar su registro.",
+      );
+      return redirectToRecovery(request, recoveryNext, true);
+    }
   } else {
     const isValidType = otpTypes.includes(type as (typeof otpTypes)[number]);
     if (!tokenHash || !isValidType) {
-      return redirectToLogin(request, "confirmacion");
+      return redirectToLogin(request);
     }
 
     const { error } = await supabase.auth.verifyOtp({
@@ -84,7 +144,7 @@ export async function GET(request: NextRequest) {
       type: type as (typeof otpTypes)[number],
     });
     if (error) {
-      return redirectToLogin(request, "confirmacion");
+      return redirectToLogin(request);
     }
   }
 
@@ -94,27 +154,10 @@ export async function GET(request: NextRequest) {
 
   const sesion = await getSesionVerificada(supabase);
   if (sesion.estado !== "normal") {
-    return redirectToLogin(request, "confirmacion");
+    return redirectToLogin(request);
   }
 
-  const { data: row, error: rowError } = await supabase
-    .from("socios")
-    .select("estado")
-    .eq("user_id", sesion.userId)
-    .maybeSingle();
-
-  if (rowError || !row) {
-    return redirectToLogin(request, "registro");
-  }
-
-  const parsed = estadoSchema.safeParse(row);
-  if (!parsed.success) {
-    return redirectToLogin(request, "registro");
-  }
-
-  if (parsed.data.estado === "aprobada") {
-    return NextResponse.redirect(new URL("/inicio", request.url));
-  }
-
-  return NextResponse.redirect(new URL("/solicitud-pendiente", request.url));
+  // La confirmación del correo habilita la cuenta personal. Tener o no una
+  // solicitud de socio se muestra después en el espacio personal.
+  return NextResponse.redirect(new URL("/inicio", request.url));
 }

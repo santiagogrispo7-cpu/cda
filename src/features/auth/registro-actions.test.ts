@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createClient } from "@/lib/supabase/server";
-import { registrarSocio } from "./registro-actions";
+import { registrarCuenta } from "./registro-actions";
 
 const headersMock = vi.hoisted(() => vi.fn());
 
@@ -15,16 +15,11 @@ vi.mock("next/headers", () => ({
 const createClientMock = vi.mocked(createClient);
 
 const MENSAJE_EXITO =
-  "Si el correo electrónico está disponible, vas a recibir un enlace para confirmar tu cuenta. Después, un administrador va a revisar tu solicitud.";
+  "Si el correo electrónico está disponible, vas a recibir un enlace para confirmar tu cuenta. Después vas a poder iniciar sesión y solicitar tu membresía desde tu espacio personal.";
 const MENSAJE_ERROR_GENERAL =
   "No pudimos completar el registro. Intentá nuevamente en unos minutos.";
 
 const validInput = {
-  dni: "30123456",
-  nombre: "Ana",
-  apellido: "Pérez",
-  fechaNacimiento: "1990-05-10",
-  telefono: "11 2345-6789",
   email: "ana@club.org",
   password: "ClaveSegura1",
   confirmPassword: "ClaveSegura1",
@@ -44,7 +39,7 @@ function mockSupabase(
   return { signUp };
 }
 
-describe("registrarSocio", () => {
+describe("registrarCuenta", () => {
   let consoleErrorSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
@@ -61,7 +56,7 @@ describe("registrarSocio", () => {
   });
 
   it("rechaza datos inválidos en el servidor sin llamar a Supabase", async () => {
-    const result = await registrarSocio({ ...validInput, aceptaTerminos: false });
+    const result = await registrarCuenta({ ...validInput, aceptaTerminos: false });
 
     expect(result.ok).toBe(false);
     if (!result.ok) {
@@ -75,7 +70,7 @@ describe("registrarSocio", () => {
   it("rechaza un correo de más de 254 caracteres sin llamar a Supabase", async () => {
     const emailLargo = `${"a".repeat(246)}@club.org`;
 
-    const result = await registrarSocio({ ...validInput, email: emailLargo });
+    const result = await registrarCuenta({ ...validInput, email: emailLargo });
 
     expect(result.ok).toBe(false);
     if (!result.ok) {
@@ -84,33 +79,38 @@ describe("registrarSocio", () => {
     expect(createClientMock).not.toHaveBeenCalled();
   });
 
-  it("registra en Supabase Auth con metadata y callback de confirmación sin consultar DNI", async () => {
+  it("crea la cuenta personal en Auth con callback de confirmación y sin metadata personal", async () => {
     const { signUp } = mockSupabase();
 
-    const result = await registrarSocio(validInput);
+    const result = await registrarCuenta({
+      ...validInput,
+      dni: "30123456",
+      nombre: "Ana",
+      apellido: "Pérez",
+      fechaNacimiento: "1990-05-10",
+      telefono: "11 2345-6789",
+    });
 
     expect(result).toEqual({ ok: true, message: MENSAJE_EXITO });
     expect(signUp).toHaveBeenCalledWith({
       email: "ana@club.org",
       password: "ClaveSegura1",
       options: {
-        data: {
-          dni: "30123456",
-          nombre: "Ana",
-          apellido: "Pérez",
-          fecha_nacimiento: "1990-05-10",
-          telefono: "11 2345-6789",
-        },
         emailRedirectTo: "http://localhost:3000/auth/callback?flujo=confirmacion",
       },
     });
+    const sent = JSON.stringify(signUp.mock.calls);
+    expect(sent).not.toContain("30123456");
+    expect(sent).not.toContain("Pérez");
+    expect(sent).not.toContain("1990-05-10");
+    expect(sent).not.toContain("2345-6789");
   });
 
   it("prioriza NEXT_PUBLIC_SITE_URL para el callback de confirmación", async () => {
     vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://club.example.org/");
     const { signUp } = mockSupabase();
 
-    await registrarSocio(validInput);
+    await registrarCuenta(validInput);
 
     expect(signUp).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -126,20 +126,11 @@ describe("registrarSocio", () => {
     headersMock.mockResolvedValue(new Headers());
     const { signUp } = mockSupabase();
 
-    await registrarSocio(validInput);
+    await registrarCuenta(validInput);
 
     expect(signUp).toHaveBeenCalledWith({
       email: "ana@club.org",
       password: "ClaveSegura1",
-      options: {
-        data: {
-          dni: "30123456",
-          nombre: "Ana",
-          apellido: "Pérez",
-          fecha_nacimiento: "1990-05-10",
-          telefono: "11 2345-6789",
-        },
-      },
     });
   });
 
@@ -148,7 +139,7 @@ describe("registrarSocio", () => {
       signUpResult: { data: { user: { identities: [] } }, error: null },
     });
 
-    const result = await registrarSocio(validInput);
+    const result = await registrarCuenta(validInput);
 
     expect(result).toEqual({ ok: true, message: MENSAJE_EXITO });
     expect(consoleErrorSpy).not.toHaveBeenCalled();
@@ -164,7 +155,7 @@ describe("registrarSocio", () => {
         },
       });
 
-      const result = await registrarSocio(validInput);
+      const result = await registrarCuenta(validInput);
 
       expect(result).toEqual({ ok: true, message: MENSAJE_EXITO });
       expect(consoleErrorSpy).not.toHaveBeenCalled();
@@ -179,7 +170,7 @@ describe("registrarSocio", () => {
       },
     });
 
-    const result = await registrarSocio(validInput);
+    const result = await registrarCuenta(validInput);
 
     expect(result).toEqual({
       ok: false,
@@ -199,7 +190,7 @@ describe("registrarSocio", () => {
       },
     });
 
-    const result = await registrarSocio(validInput);
+    const result = await registrarCuenta(validInput);
 
     expect(result).toEqual({
       ok: false,
@@ -216,7 +207,7 @@ describe("registrarSocio", () => {
       },
     });
 
-    const result = await registrarSocio(validInput);
+    const result = await registrarCuenta(validInput);
 
     expect(result).toEqual({
       ok: false,
@@ -247,7 +238,7 @@ describe("registrarSocio", () => {
       },
     });
 
-    const result = await registrarSocio(validInput);
+    const result = await registrarCuenta(validInput);
 
     expect(result).toEqual({ ok: false, message: expected });
     expect(consoleErrorSpy).not.toHaveBeenCalled();
@@ -264,14 +255,14 @@ describe("registrarSocio", () => {
       },
     });
 
-    const result = await registrarSocio(validInput);
+    const result = await registrarCuenta(validInput);
 
     expect(result).toEqual({ ok: false, message: MENSAJE_ERROR_GENERAL });
     if (!result.ok) {
       expect(result.fieldErrors).toBeUndefined();
     }
     expect(consoleErrorSpy).toHaveBeenCalledWith(
-      "Error al registrar socio en Supabase Auth.",
+      "Error al registrar la cuenta en Supabase Auth.",
       { status: 422, code: undefined },
     );
     const logged = JSON.stringify(consoleErrorSpy.mock.calls);
@@ -288,11 +279,11 @@ describe("registrarSocio", () => {
       },
     });
 
-    const result = await registrarSocio(validInput);
+    const result = await registrarCuenta(validInput);
 
     expect(result).toEqual({ ok: false, message: MENSAJE_ERROR_GENERAL });
     expect(consoleErrorSpy).toHaveBeenCalledWith(
-      "Error al registrar socio en Supabase Auth.",
+      "Error al registrar la cuenta en Supabase Auth.",
       { status: 500, code: "unexpected_failure" },
     );
   });

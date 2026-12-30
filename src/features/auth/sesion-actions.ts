@@ -2,7 +2,6 @@
 
 import { z } from "zod";
 import { redirect } from "next/navigation";
-import { estadoSolicitudSchema } from "@/types/socios";
 import { createClient } from "@/lib/supabase/server";
 import { obtenerAccesoAdministrativo } from "@/lib/auth/admin-access";
 import { getSesionVerificada } from "@/lib/auth/session-security";
@@ -21,22 +20,13 @@ export type InicioSesionResultado =
   | { ok: true; redirectTo: string | null; message?: string }
   | { ok: false; message: string; fieldErrors?: LoginFieldErrors };
 
-const MENSAJE_ERROR_GENERAL =
-  "No pudimos iniciar sesión. Intentá nuevamente en unos minutos.";
+const MENSAJE_ERROR_GENERAL = "No pudimos iniciar sesión. Intentá nuevamente en unos minutos.";
 const MENSAJE_CREDENCIALES = "El correo electrónico o la contraseña no son correctos.";
 const MENSAJE_CORREO_NO_CONFIRMADO =
   "Tenés que confirmar tu correo electrónico antes de iniciar sesión. Revisá tu bandeja de entrada.";
 const MENSAJE_RATE_LIMIT = "Demasiados intentos. Esperá unos minutos y volvé a intentar.";
 const MENSAJE_SIN_PERMISO_ADMIN =
   "Esta cuenta no tiene permiso para acceder al panel administrativo.";
-const MENSAJE_SIN_SOLICITUD =
-  "Esta cuenta no tiene una solicitud de socio asociada. Si sos parte del personal del club, ingresá por el acceso administrativo.";
-const MENSAJE_SOLICITUD_INVALIDA =
-  "No pudimos verificar tu solicitud de socio. Intentá nuevamente en unos minutos.";
-
-const estadoSocioSchema = z.object({
-  estado: estadoSolicitudSchema,
-});
 
 const destinoAcceso = z.object({
   destino: z.enum(["socio", "admin"]),
@@ -100,9 +90,8 @@ export async function iniciarSesion(
   }
 
   if (parsedAcceso.data === "admin") {
-    const acceso = await obtenerAccesoAdministrativo(
-      supabase,
-      () => supabase.rpc("acceso_administrativo_bloqueado"),
+    const acceso = await obtenerAccesoAdministrativo(supabase, () =>
+      supabase.rpc("acceso_administrativo_bloqueado"),
     );
 
     if (!acceso.permitido) {
@@ -120,12 +109,7 @@ export async function iniciarSesion(
     }
 
     if (acceso.rol === "admin_contenido") {
-      return {
-        ok: true,
-        redirectTo: null,
-        message:
-          "Sesión iniciada como administración de contenido. La sección de contenido todavía no está disponible.",
-      };
+      return { ok: true, redirectTo: "/admin/contenido" };
     }
 
     return { ok: true, redirectTo: "/admin/solicitudes" };
@@ -137,36 +121,9 @@ export async function iniciarSesion(
     return { ok: false, message: MENSAJE_ERROR_GENERAL };
   }
 
-  const { data: row, error: rowError } = await supabase
-    .from("socios")
-    .select("estado")
-    .eq("user_id", sesion.userId)
-    .maybeSingle();
-
-  if (rowError) {
-    logAuthError("Error al consultar la solicitud de socio tras iniciar sesión.", {
-      message: rowError.message,
-    });
-    await cerrarSesionLocal(supabase);
-    return { ok: false, message: MENSAJE_SOLICITUD_INVALIDA };
-  }
-
-  if (!row) {
-    await cerrarSesionLocal(supabase);
-    return { ok: false, message: MENSAJE_SIN_SOLICITUD };
-  }
-
-  const parsedEstado = estadoSocioSchema.safeParse(row);
-  if (!parsedEstado.success) {
-    await cerrarSesionLocal(supabase);
-    return { ok: false, message: MENSAJE_SOLICITUD_INVALIDA };
-  }
-
-  return {
-    ok: true,
-    redirectTo:
-      parsedEstado.data.estado === "aprobada" ? "/inicio" : "/solicitud-pendiente",
-  };
+  // La cuenta personal es independiente de la membresía: toda sesión normal
+  // ingresa a su espacio personal, tenga o no una solicitud de socio.
+  return { ok: true, redirectTo: "/inicio" };
 }
 
 export async function cerrarSesionAction(formData: FormData): Promise<void> {
@@ -174,9 +131,7 @@ export async function cerrarSesionAction(formData: FormData): Promise<void> {
     destino: formData.get("destino"),
   });
   const destination =
-    parsedDestino.success && parsedDestino.data.destino === "admin"
-      ? "/admin/login"
-      : "/login";
+    parsedDestino.success && parsedDestino.data.destino === "admin" ? "/admin/login" : "/login";
 
   const supabase = await createClient();
   const { error } = await supabase.auth.signOut({ scope: "local" });

@@ -1,8 +1,12 @@
 "use server";
 
 import { obtenerRolPersonalDeAppMetadata } from "@/lib/auth/roles";
-import { getSesionVerificada } from "@/lib/auth/session-security";
+import {
+  getSessionIdDeClaims,
+  getSesionVerificada,
+} from "@/lib/auth/session-security";
 import { createClient } from "@/lib/supabase/server";
+import { invalidarSesionRecuperacionServidor } from "./recuperacion-sesion/server";
 import { esErrorRateLimit, logAuthError, type AuthErrorLike } from "./auth-errors";
 import { MENSAJE_ERROR_RECUPERACION_ADMIN } from "./admin-recovery/messages";
 import {
@@ -260,6 +264,27 @@ export async function restablecerContrasena(
 
   if (error) {
     return { ok: false, message: getResetPasswordErrorMessage(error) };
+  }
+
+  const sessionId = getSessionIdDeClaims(sesion.claims);
+  if (sessionId) {
+    const invalidacion = await invalidarSesionRecuperacionServidor({
+      userId: sesion.userId,
+      sessionId,
+    });
+
+    if (!invalidacion.ok) {
+      console.error(
+        "No se pudo invalidar la autorización de recuperación tras cambiar la contraseña.",
+        {
+          tipo: invalidacion.error.tipo,
+          codigo:
+            invalidacion.error.tipo === "db"
+              ? invalidacion.error.codigo
+              : undefined,
+        },
+      );
+    }
   }
 
   const esPersonal = obtenerRolPersonalDeAppMetadata(sesion.appMetadata) !== null;

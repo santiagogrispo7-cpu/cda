@@ -1,4 +1,4 @@
-﻿import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { recuperarSolicitudExpiradaAction } from "./recuperacion-solicitud-actions";
@@ -97,7 +97,7 @@ describe("recuperarSolicitudExpiradaAction", () => {
       message: "Solicitud recuperada. Quedó nuevamente pendiente de revisión.",
     });
     expect(rpc).toHaveBeenCalledWith("recuperar_solicitud_expirada");
-    expect(revalidatePathMock).toHaveBeenCalledWith("/solicitud-pendiente");
+    expect(revalidatePathMock).toHaveBeenCalledWith("/inicio");
   });
 
   it.each([

@@ -83,8 +83,9 @@ describe("migración F: orden, alcance e idempotencia", () => {
     expect(recuperacionAdminIndex).toBeGreaterThan(endurecimientoIndex);
     expect(membresiaIndex).toBeGreaterThan(recuperacionAdminIndex);
     expect(cuotasPagosIndex).toBeGreaterThan(membresiaIndex);
-    // Migration J (estados_cuotas_simplificadas) is after cuotas_pagos.sql
-    expect(cuotasPagosIndex).toBe(migrations.length - 2);
+    expect(
+      migrations.indexOf("20261225110000_cuenta_personal_solicitud.sql"),
+    ).toBeGreaterThan(cuotasPagosIndex);
   });
 
   it("no usa CASCADE ni elimina datos o estructuras existentes", () => {
